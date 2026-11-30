@@ -1495,15 +1495,18 @@
           padding: 0 !important;
           overflow: hidden !important;
           display: flex !important;
+          flex-direction: column !important;
           justify-content: ${a.justify} !important;
           align-items: ${a.align} !important;
         }
         main {
           width: 100% !important;
           height: 100% !important;
+          flex: 0 0 100% !important;
           display: flex !important;
           justify-content: ${a.justify} !important;
           align-items: ${a.align} !important;
+          overflow: hidden !important;
         }
         canvas, canvas.p5Canvas {
           display: block !important;
@@ -1516,6 +1519,10 @@
           transform-origin: ${a.posX} ${a.posY} !important;
           transform: scale(${z}) !important;
         }
+        body:has(canvas) > video:not([controls]):not([style*="position"]),
+        body:has(canvas) > audio:not([controls]) {
+          display: none !important;
+        }
       `;
     } else {
       styleEl.textContent = `
@@ -1526,15 +1533,18 @@
           padding: 0 !important;
           overflow: hidden !important;
           display: flex !important;
+          flex-direction: column !important;
           justify-content: ${a.justify} !important;
           align-items: ${a.align} !important;
         }
         main {
           width: 100% !important;
           height: 100% !important;
+          flex: 0 0 100% !important;
           display: flex !important;
           justify-content: ${a.justify} !important;
           align-items: ${a.align} !important;
+          overflow: hidden !important;
         }
         canvas, canvas.p5Canvas {
           display: block !important;
@@ -1545,8 +1555,75 @@
           transform-origin: ${a.posX} ${a.posY} !important;
           transform: scale(${z}) !important;
         }
+        body:has(canvas) > video:not([controls]):not([style*="position"]),
+        body:has(canvas) > audio:not([controls]) {
+          display: none !important;
+        }
       `;
     }
+  }
+
+  // Fast-path for p5.Renderer2D.prototype.image when drawing <video> without tint/flip/pixel modifications.
+  function installP5VideoFastPath(P5) {
+    if (isExportMode || !P5 || !P5.Renderer2D || !P5.Renderer2D.prototype) return;
+    const proto = P5.Renderer2D.prototype;
+    const origImage = proto.image;
+    if (typeof origImage !== 'function' || origImage.__ideVideoFastPath) return;
+
+    const fastImage = function (img, sx, sy, sWidth, sHeight, dx, dy, dWidth, dHeight) {
+      if (
+        img &&
+        img.elt &&
+        img.elt.tagName === 'VIDEO' &&
+        !this._tint &&
+        !img.flipped &&
+        !img.canvas &&
+        !img._modified &&
+        !this._isErasing
+      ) {
+        const vid = img.elt;
+        if (vid.readyState >= 2 && vid.videoWidth > 0 && vid.videoHeight > 0 && this.drawingContext) {
+          try {
+            const scale = img.width && img.width > 0 ? (vid.videoWidth / img.width) : 1;
+            this.drawingContext.drawImage(
+              vid,
+              scale * sx,
+              scale * sy,
+              scale * sWidth,
+              scale * sHeight,
+              dx,
+              dy,
+              dWidth,
+              dHeight
+            );
+            return;
+          } catch (err) {}
+        }
+      }
+      return origImage.apply(this, arguments);
+    };
+    fastImage.__ideVideoFastPath = true;
+    proto.image = fastImage;
+  }
+
+  if (!isExportMode) {
+    let _globalP5Constructor = window.p5;
+    try {
+      Object.defineProperty(window, 'p5', {
+        configurable: true,
+        enumerable: true,
+        get() {
+          return _globalP5Constructor;
+        },
+        set(val) {
+          _globalP5Constructor = val;
+          if (val) installP5VideoFastPath(val);
+        }
+      });
+    } catch (e) {}
+    window.addEventListener('DOMContentLoaded', () => {
+      if (window.p5) installP5VideoFastPath(window.p5);
+    });
   }
 
   // Guard p5's shader() to prevent crashes if called before BOTH vertex and fragment shader sources have finished downloading
@@ -1731,6 +1808,9 @@
     }, 250);
   });
 
+  const _autoSuspendedMedia = new Set();
+  let _isMediaSuspended = false;
+
   // Handle messages from IDE parent window (audio gain, device switch, playback control, viewport zoom/anchor)
   window.addEventListener('message', (event) => {
     const data = event.data;
@@ -1755,6 +1835,29 @@
       if (window.noLoop && typeof window.noLoop === 'function') window.noLoop();
     } else if (data.type === 'sketch:resume') {
       if (window.loop && typeof window.loop === 'function') window.loop();
+    } else if (data.type === 'sketch:suspendMedia') {
+      if (!_isMediaSuspended) {
+        _isMediaSuspended = true;
+        if (window.noLoop && typeof window.noLoop === 'function') window.noLoop();
+        document.querySelectorAll('video, audio').forEach((el) => {
+          if (!el.paused) {
+            _autoSuspendedMedia.add(el);
+            try { el.pause(); } catch (_) {}
+          }
+        });
+      }
+    } else if (data.type === 'sketch:resumeMedia') {
+      if (_isMediaSuspended) {
+        _isMediaSuspended = false;
+        _autoSuspendedMedia.forEach((el) => {
+          try {
+            const p = el.play();
+            if (p && typeof p.catch === 'function') p.catch(() => {});
+          } catch (_) {}
+        });
+        _autoSuspendedMedia.clear();
+        if (window.loop && typeof window.loop === 'function') window.loop();
+      }
     } else if (data.type === 'perf:startRecord') {
       if (window.idePerformance) window.idePerformance.startRecording();
     } else if (data.type === 'perf:stopRecord') {

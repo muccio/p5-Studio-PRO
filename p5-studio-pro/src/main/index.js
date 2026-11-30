@@ -14,7 +14,9 @@ const __dirname = path.dirname(__filename);
 // =========================================================================
 // A. Force Cross-Platform Pixel-Perfect Parity for 2D & WebGL (macOS & Windows)
 // =========================================================================
-app.commandLine.appendSwitch('force-color-profile', 'srgb');
+app.commandLine.appendSwitch('ignore-gpu-blocklist');
+app.commandLine.appendSwitch('enable-gpu-rasterization');
+app.commandLine.appendSwitch('enable-zero-copy');
 app.commandLine.appendSwitch('disable-lcd-text');
 app.commandLine.appendSwitch('high-dpi-support', '1');
 app.commandLine.appendSwitch('force-device-scale-factor', '1');
@@ -107,7 +109,7 @@ function compareSemver(a, b) {
 }
 
 async function checkForGitHubUpdates() {
-  const currentVersion = app.getVersion() || '1.7.0';
+  const currentVersion = app.getVersion() || '1.7.1';
   const repoUrl = 'https://github.com/muccio/p5-Studio-PRO';
   const apiUrl = 'https://api.github.com/repos/muccio/p5-Studio-PRO/releases/latest';
 
@@ -420,6 +422,9 @@ async function openLiveWindow(options = {}) {
     notifyLiveStatus();
   });
   liveWindow.on('leave-full-screen', () => notifyLiveStatus());
+  liveWindow.on('enter-html-full-screen', () => notifyLiveStatus());
+  liveWindow.on('leave-html-full-screen', () => notifyLiveStatus());
+  liveWindow.on('resize', () => notifyLiveStatus());
   liveWindow.on('always-on-top-changed', () => notifyLiveStatus());
 
   liveWindow.on('closed', () => {
@@ -526,10 +531,19 @@ function getLiveWindowStatus() {
   const isFullscreen = isOpen
     ? (process.platform === 'darwin' ? liveWindow.isSimpleFullScreen() : liveWindow.isFullScreen())
     : false;
+  let occludesMainWindow = false;
+  if (isOpen && isFullscreen && mainWindow && !mainWindow.isDestroyed()) {
+    try {
+      const liveDisplay = screen.getDisplayMatching(liveWindow.getBounds());
+      const mainDisplay = screen.getDisplayMatching(mainWindow.getBounds());
+      occludesMainWindow = liveDisplay && mainDisplay && liveDisplay.id === mainDisplay.id;
+    } catch (_) {}
+  }
   return {
     isOpen,
     isFullscreen,
-    isAlwaysOnTop: isOpen ? liveWindow.isAlwaysOnTop() : false
+    isAlwaysOnTop: isOpen ? liveWindow.isAlwaysOnTop() : false,
+    occludesMainWindow
   };
 }
 
@@ -898,7 +912,7 @@ function setupIPC() {
 
   // --- System Version & GitHub Release Update Checker IPC ---
   ipcMain.handle('system:getAppVersion', () => {
-    return app.getVersion() || '1.7.0';
+    return app.getVersion() || '1.7.1';
   });
   ipcMain.handle('system:checkForUpdates', async () => {
     return await checkForGitHubUpdates();

@@ -177,12 +177,29 @@ if (isLiveMode) {
         overflow: hidden !important;
         background: #000000 !important;
         user-select: none !important;
+        display: flex !important;
+        flex-direction: column !important;
+        align-items: center !important;
+        justify-content: center !important;
       }
-      canvas {
+      main {
+        width: 100vw !important;
+        height: 100vh !important;
+        flex: 0 0 100% !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        overflow: hidden !important;
+      }
+      canvas, canvas.p5Canvas {
         width: 100vw !important;
         height: 100vh !important;
         display: block !important;
         object-fit: contain !important;
+      }
+      body:has(canvas) > video:not([controls]):not([style*="position"]),
+      body:has(canvas) > audio:not([controls]) {
+        display: none !important;
       }
       body.hide-cursor {
         cursor: none !important;
@@ -192,14 +209,19 @@ if (isLiveMode) {
 
     // Auto-hide cursor on live stage after 2.5s inactivity
     let cursorTimer = null;
+    let cursorHidden = false;
     const resetCursor = () => {
-      document.body.classList.remove('hide-cursor');
+      if (cursorHidden) {
+        document.body.classList.remove('hide-cursor');
+        cursorHidden = false;
+      }
       if (cursorTimer) clearTimeout(cursorTimer);
       cursorTimer = setTimeout(() => {
         document.body.classList.add('hide-cursor');
+        cursorHidden = true;
       }, 2500);
     };
-    window.addEventListener('mousemove', resetCursor);
+    window.addEventListener('mousemove', resetCursor, { passive: true });
     resetCursor();
   });
 
@@ -233,12 +255,29 @@ if (isPopoutMode) {
         padding: 0 !important;
         overflow: hidden !important;
         background: #0a0d14 !important;
+        display: flex !important;
+        flex-direction: column !important;
+        align-items: center !important;
+        justify-content: center !important;
       }
-      canvas {
+      main {
+        width: 100vw !important;
+        height: 100vh !important;
+        flex: 0 0 100% !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        overflow: hidden !important;
+      }
+      canvas, canvas.p5Canvas {
         width: 100vw !important;
         height: 100vh !important;
         display: block !important;
         object-fit: contain !important;
+      }
+      body:has(canvas) > video:not([controls]):not([style*="position"]),
+      body:has(canvas) > audio:not([controls]) {
+        display: none !important;
       }
     `;
     document.head.appendChild(style);
@@ -395,25 +434,13 @@ if (isExportMode) {
   window.addEventListener('DOMContentLoaded', () => {
     const style = document.createElement('style');
     style.textContent = `
-      html, body { width: ${exportTargetW}px !important; height: ${exportTargetH}px !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; }
-      canvas { width: ${exportTargetW}px !important; height: ${exportTargetH}px !important; display: block !important; object-fit: fill !important; }
+      html, body { width: ${exportTargetW}px !important; height: ${exportTargetH}px !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; display: flex !important; flex-direction: column !important; align-items: center !important; justify-content: center !important; }
+      main { width: ${exportTargetW}px !important; height: ${exportTargetH}px !important; flex: 0 0 100% !important; display: flex !important; align-items: center !important; justify-content: center !important; overflow: hidden !important; }
+      canvas, canvas.p5Canvas { width: ${exportTargetW}px !important; height: ${exportTargetH}px !important; display: block !important; object-fit: fill !important; }
+      body:has(canvas) > video:not([controls]):not([style*="position"]),
+      body:has(canvas) > audio:not([controls]) { display: none !important; }
     `;
     document.head.appendChild(style);
-  });
-
-  // Double click or F11 toggles Fullscreen on Popout Preview window
-  window.addEventListener('dblclick', () => {
-    if (ipcRenderer) ipcRenderer.invoke('preview:toggleFullscreen');
-  });
-
-  window.addEventListener('keydown', (e) => {
-    if (e.key === 'F11') {
-      e.preventDefault();
-      if (ipcRenderer) ipcRenderer.invoke('preview:toggleFullscreen');
-    } else if (e.key === 'Escape') {
-      e.preventDefault();
-      if (ipcRenderer) ipcRenderer.invoke('preview:exitFullscreen');
-    }
   });
 }
 
@@ -743,31 +770,83 @@ function installP5ExportHooks(P5) {
   }
 }
 
-if (isExportMode) {
-  // Intercept window.p5 assignment so both Global Mode and Instance Mode sketches are captured immediately
-  let _globalP5Constructor = window.p5;
-  try {
-    Object.defineProperty(window, 'p5', {
-      configurable: true,
-      enumerable: true,
-      get() {
-        return _globalP5Constructor;
-      },
-      set(val) {
-        _globalP5Constructor = val;
-        if (val) {
-          installP5ExportHooks(val);
+// Fast-path for p5.Renderer2D.prototype.image when drawing an <video> element without tint/flip/pixel modifications.
+// Avoids MediaElement._ensureCanvas() CPU-heavy 1080p double-blit every frame in Live / Preview modes.
+function installP5VideoFastPath(P5) {
+  if (!P5 || !P5.Renderer2D || !P5.Renderer2D.prototype) return;
+  const proto = P5.Renderer2D.prototype;
+  const origImage = proto.image;
+  if (typeof origImage !== 'function' || origImage.__ideVideoFastPath) return;
+
+  const fastImage = function (img, sx, sy, sWidth, sHeight, dx, dy, dWidth, dHeight) {
+    if (
+      img &&
+      img.elt &&
+      img.elt.tagName === 'VIDEO' &&
+      !this._tint &&
+      !img.flipped &&
+      !img.canvas &&
+      !img._modified &&
+      !this._isErasing
+    ) {
+      const vid = img.elt;
+      if (vid.readyState >= 2 && vid.videoWidth > 0 && vid.videoHeight > 0 && this.drawingContext) {
+        try {
+          const scale = img.width && img.width > 0 ? (vid.videoWidth / img.width) : 1;
+          this.drawingContext.drawImage(
+            vid,
+            scale * sx,
+            scale * sy,
+            scale * sWidth,
+            scale * sHeight,
+            dx,
+            dy,
+            dWidth,
+            dHeight
+          );
+          return;
+        } catch (err) {
+          // Fall back cleanly to original p5 Renderer2D path on edge cases
         }
       }
-    });
-  } catch (e) {}
+    }
+    return origImage.apply(this, arguments);
+  };
+  fastImage.__ideVideoFastPath = true;
+  proto.image = fastImage;
+}
 
-  window.addEventListener('DOMContentLoaded', () => {
-    if (window.p5) {
-      installP5ExportHooks(window.p5);
+// Intercept window.p5 assignment so both Global Mode and Instance Mode sketches get hooks immediately
+let _globalP5Constructor = window.p5;
+try {
+  Object.defineProperty(window, 'p5', {
+    configurable: true,
+    enumerable: true,
+    get() {
+      return _globalP5Constructor;
+    },
+    set(val) {
+      _globalP5Constructor = val;
+      if (val) {
+        if (isExportMode) {
+          installP5ExportHooks(val);
+        } else {
+          installP5VideoFastPath(val);
+        }
+      }
     }
   });
-}
+} catch (e) {}
+
+window.addEventListener('DOMContentLoaded', () => {
+  if (window.p5) {
+    if (isExportMode) {
+      installP5ExportHooks(window.p5);
+    } else {
+      installP5VideoFastPath(window.p5);
+    }
+  }
+});
 
 // Guard p5's shader() in ALL modes (preview, popout, live stage, export)
 // to prevent crashes if called before BOTH vertex & fragment shader sources have finished downloading
@@ -1290,6 +1369,7 @@ class IdeAudioEngine {
 
   _startLiveLoop() {
     if (this._loopRunning || isExportMode) return;
+    if (window.parent === window) return;
     this._loopRunning = true;
     let frameCount = 0;
     const tick = () => {
@@ -1299,6 +1379,13 @@ class IdeAudioEngine {
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
+  }
+
+  _ensureLiveInit() {
+    if (!isExportMode && !this._liveInitAttempted && !this.liveStream && !this.fileOutputGain) {
+      this._liveInitAttempted = true;
+      this.initLive();
+    }
   }
 
   setGain(multiplier) {
@@ -1657,6 +1744,7 @@ class IdeAudioEngine {
       }
       return;
     }
+    this._ensureLiveInit();
     const now = performance.now();
     if (!this._lastLiveUpdateTs || (now - this._lastLiveUpdateTs) > 4) {
       this._lastLiveUpdateTs = now;
@@ -1664,14 +1752,24 @@ class IdeAudioEngine {
     }
   }
 
-  getRMS() { return this.currentRMS; }
+  getRMS() {
+    this._ensureFrameUpdated();
+    return this.currentRMS;
+  }
   getLevel() {
     this._ensureFrameUpdated();
     return this.currentRMS;
   }
-  getFFT() { return this.liveFreqData; }
-  getWaveform() { return this.liveTimeData; }
+  getFFT() {
+    this._ensureFrameUpdated();
+    return this.liveFreqData;
+  }
+  getWaveform() {
+    this._ensureFrameUpdated();
+    return this.liveTimeData;
+  }
   getEnergy(bandOrLowHz, highHz) {
+    this._ensureFrameUpdated();
     if (typeof bandOrLowHz === 'string') {
       return this.bands[bandOrLowHz] || 0;
     }
@@ -1854,6 +1952,7 @@ class IdeAudioEngine {
   }
 
   isBeat(threshold = 0.5, minIntervalMs = 200) {
+    this._ensureFrameUpdated();
     const now = performance.now();
     const energy = this.bands.bass * 0.7 + this.currentRMS * 0.3;
     if (energy > threshold && (now - this.lastBeatTime) > minIntervalMs) {
@@ -1869,6 +1968,7 @@ class IdeAudioEngine {
    * Row 1: 1024 time-domain Waveform samples (R = waveform mapped 0..255, 128 = zero)
    */
   getTexture(p5Instance) {
+    this._ensureFrameUpdated();
     if (!this.p5AudioTexture && p5Instance && p5Instance.createImage) {
       this.p5AudioTexture = p5Instance.createImage(1024, 2);
     }
@@ -2591,15 +2691,18 @@ function applyViewportConfig(cfg = {}) {
         padding: 0 !important;
         overflow: hidden !important;
         display: flex !important;
+        flex-direction: column !important;
         justify-content: ${a.justify} !important;
         align-items: ${a.align} !important;
       }
       main {
         width: 100% !important;
         height: 100% !important;
+        flex: 0 0 100% !important;
         display: flex !important;
         justify-content: ${a.justify} !important;
         align-items: ${a.align} !important;
+        overflow: hidden !important;
       }
       canvas, canvas.p5Canvas {
         display: block !important;
@@ -2612,6 +2715,10 @@ function applyViewportConfig(cfg = {}) {
         transform-origin: ${a.posX} ${a.posY} !important;
         transform: scale(${z}) !important;
       }
+      body:has(canvas) > video:not([controls]):not([style*="position"]),
+      body:has(canvas) > audio:not([controls]) {
+        display: none !important;
+      }
     `;
   } else {
     styleEl.textContent = `
@@ -2622,15 +2729,18 @@ function applyViewportConfig(cfg = {}) {
         padding: 0 !important;
         overflow: hidden !important;
         display: flex !important;
+        flex-direction: column !important;
         justify-content: ${a.justify} !important;
         align-items: ${a.align} !important;
       }
       main {
         width: 100% !important;
         height: 100% !important;
+        flex: 0 0 100% !important;
         display: flex !important;
         justify-content: ${a.justify} !important;
         align-items: ${a.align} !important;
+        overflow: hidden !important;
       }
       canvas, canvas.p5Canvas {
         display: block !important;
@@ -2640,6 +2750,10 @@ function applyViewportConfig(cfg = {}) {
         object-position: ${a.posX} ${a.posY} !important;
         transform-origin: ${a.posX} ${a.posY} !important;
         transform: scale(${z}) !important;
+      }
+      body:has(canvas) > video:not([controls]):not([style*="position"]),
+      body:has(canvas) > audio:not([controls]) {
+        display: none !important;
       }
     `;
   }
@@ -2668,12 +2782,12 @@ window.addEventListener('message', (event) => {
   }
 });
 
-// Automatically start live audio when user clicks or runs sketch
+// Automatically start live audio when running in IDE preview iframe (standalone windows lazy-init on first audio call)
 window.addEventListener('DOMContentLoaded', () => {
   if (window.ideAudio) {
     window.ideAudio.enableP5SoundHooks(false);
   }
-  if (!isExportMode) {
+  if (!isExportMode && window.parent !== window) {
     window.ideAudio.initLive();
   }
 });

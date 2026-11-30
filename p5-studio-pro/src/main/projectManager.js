@@ -39,6 +39,9 @@ const MIME_TYPES = {
   '.aac': 'audio/aac',
   '.mp4': 'video/mp4',
   '.webm': 'video/webm',
+  '.mov': 'video/quicktime',
+  '.m4v': 'video/mp4',
+  '.ogv': 'video/ogg',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
@@ -55,6 +58,13 @@ const MIME_TYPES = {
   '.stl': 'application/octet-stream',
   '.wasm': 'application/wasm'
 };
+
+const MEDIA_EXTENSIONS = new Set([
+  '.mp4', '.webm', '.mov', '.m4v', '.ogg', '.ogv',
+  '.mp3', '.wav', '.aac', '.m4a', '.flac',
+  '.avi', '.mkv'
+]);
+const MAX_LIVE_BUFFER_COPY_BYTES = 10 * 1024 * 1024;
 
 export const P5_SOUND_V2_CDN_URL = 'https://cdn.jsdelivr.net/npm/p5.sound@0.4.2/dist/p5.sound.min.js';
 export const P5_SOUND_V1_DEFAULT_CDN_URL = 'https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.11.2/addons/p5.sound.min.js';
@@ -266,7 +276,7 @@ export class ProjectManager extends EventEmitter {
       if (stat.isDirectory()) {
         const indexPath = path.join(filePath, 'index.html');
         if (fs.existsSync(indexPath)) {
-          this._serveFile(indexPath, res);
+          this._serveFile(indexPath, res, req);
         } else {
           res.writeHead(403, { 'Content-Type': 'text/plain' });
           res.end('Directory listing forbidden');
@@ -284,7 +294,7 @@ export class ProjectManager extends EventEmitter {
         return;
       }
 
-      this._serveFile(filePath, res);
+      this._serveFile(filePath, res, req, stat);
     } catch (err) {
       console.error('[ProjectServer] Request error:', err);
       res.writeHead(500, { 'Content-Type': 'text/plain' });
@@ -292,7 +302,7 @@ export class ProjectManager extends EventEmitter {
     }
   }
 
-  _serveFile(filePath, res) {
+  _serveFile(filePath, res, req = null, stat = null) {
     const ext = path.extname(filePath).toLowerCase();
     const contentType = MIME_TYPES[ext] || 'application/octet-stream';
 
@@ -337,8 +347,84 @@ export class ProjectManager extends EventEmitter {
       }
     }
 
+    const fileStat = stat || fs.statSync(filePath);
+    const totalSize = fileStat.size;
+    const isMedia = MEDIA_EXTENSIONS.has(ext);
+    const baseHeaders = {
+      'Content-Type': contentType,
+      'Accept-Ranges': 'bytes'
+    };
+
+    if (isMedia) {
+      // Allow Chromium media pipeline to buffer and reuse video/audio chunks during looping without stalling on disk
+      res.removeHeader('Pragma');
+      res.removeHeader('Expires');
+      baseHeaders['Cache-Control'] = 'private, max-age=3600';
+    }
+
+    if (req && req.method === 'HEAD') {
+      res.writeHead(200, {
+        ...baseHeaders,
+        'Content-Length': totalSize
+      });
+      res.end();
+      return;
+    }
+
+    const rangeHeader = req?.headers?.range;
+    if (rangeHeader && totalSize > 0) {
+      const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
+      if (!match) {
+        res.writeHead(416, { 'Content-Range': `bytes */${totalSize}` });
+        res.end();
+        return;
+      }
+
+      let start;
+      let end;
+      if (match[1] === '' && match[2] !== '') {
+        // Suffix range: bytes=-N
+        const suffixLength = parseInt(match[2], 10);
+        start = Math.max(0, totalSize - suffixLength);
+        end = totalSize - 1;
+      } else {
+        start = match[1] === '' ? 0 : parseInt(match[1], 10);
+        end = match[2] === '' ? totalSize - 1 : Math.min(parseInt(match[2], 10), totalSize - 1);
+      }
+
+      if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= totalSize) {
+        res.writeHead(416, { 'Content-Range': `bytes */${totalSize}` });
+        res.end();
+        return;
+      }
+
+      const chunkSize = (end - start) + 1;
+      res.writeHead(206, {
+        ...baseHeaders,
+        'Content-Range': `bytes ${start}-${end}/${totalSize}`,
+        'Content-Length': chunkSize
+      });
+
+      const stream = fs.createReadStream(filePath, { start, end });
+      res.on('close', () => stream.destroy());
+      stream.on('error', () => {
+        if (!res.headersSent) res.writeHead(500);
+        res.end();
+      });
+      stream.pipe(res);
+      return;
+    }
+
+    res.writeHead(200, {
+      ...baseHeaders,
+      'Content-Length': totalSize
+    });
     const stream = fs.createReadStream(filePath);
-    res.writeHead(200, { 'Content-Type': contentType });
+    res.on('close', () => stream.destroy());
+    stream.on('error', () => {
+      if (!res.headersSent) res.writeHead(500);
+      res.end();
+    });
     stream.pipe(res);
   }
 
@@ -489,6 +575,19 @@ export class ProjectManager extends EventEmitter {
         if (entry.isDirectory()) {
           copyRecursive(srcPath, destPath);
         } else {
+          // Skip copying large binary assets / video / audio into .live_buffer:
+          // /__live/* automatically falls back to this.projectPath when absent from .live_buffer.
+          const ext = path.extname(entry.name).toLowerCase();
+          let fileSize = 0;
+          try {
+            fileSize = fs.statSync(srcPath).size;
+          } catch (_) {}
+          if (MEDIA_EXTENSIONS.has(ext) || fileSize > MAX_LIVE_BUFFER_COPY_BYTES) {
+            if (fs.existsSync(destPath)) {
+              try { fs.unlinkSync(destPath); } catch (_) {}
+            }
+            continue;
+          }
           fs.copyFileSync(srcPath, destPath);
         }
       }

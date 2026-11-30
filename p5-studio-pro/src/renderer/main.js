@@ -67,6 +67,8 @@ class IDEApp {
 
     // Live Stage safe staging & manual push state + Syphon/Spout GPU broadcast state
     this.isLiveWindowOpen = false;
+    this.isLiveOccludingMain = false;
+    this.isPreviewPopoutOpen = false;
     this.isSyphonActive = false;
     this.syphonProtocol = 'Syphon / Spout';
     this.syphonConfig = {
@@ -1266,6 +1268,11 @@ class IDEApp {
     const draw = () => {
       requestAnimationFrame(draw);
 
+      const isInlineFullscreen = document.querySelector('.preview-panel.inline-fullscreen') !== null;
+      if (document.hidden || this.isLiveOccludingMain || isInlineFullscreen) {
+        return;
+      }
+
       const w = this.fftCanvas.width;
       const h = this.fftCanvas.height;
       this.fftCtx.fillStyle = '#080a0d';
@@ -2116,6 +2123,8 @@ class IDEApp {
     if (!btnToggle || !label) return;
 
     this.isLiveWindowOpen = !!(status && status.isOpen);
+    this.isLiveOccludingMain = !!(status && status.isOpen && status.occludesMainWindow);
+    this.syncBackgroundPreviewSuspension();
 
     if (this.isLiveWindowOpen) {
       btnToggle.classList.add('active');
@@ -2801,10 +2810,24 @@ class IDEApp {
     this.updatePreviewPopoutUI(initialStatus);
   }
 
+  syncBackgroundPreviewSuspension() {
+    const frame = document.getElementById('preview-frame');
+    if (!frame || !frame.contentWindow) return;
+    const shouldSuspend = Boolean(this.isLiveOccludingMain || this.isPreviewPopoutOpen);
+    if (shouldSuspend) {
+      frame.contentWindow.postMessage({ type: 'sketch:suspendMedia' }, '*');
+    } else if (!this.isPaused) {
+      frame.contentWindow.postMessage({ type: 'sketch:resumeMedia' }, '*');
+    }
+  }
+
   updatePreviewPopoutUI(status) {
     const frame = document.getElementById('preview-frame');
     const notice = document.getElementById('preview-docked-notice');
     const label = document.getElementById('label-popout-preview');
+
+    this.isPreviewPopoutOpen = !!(status && status.isOpen);
+    this.syncBackgroundPreviewSuspension();
 
     if (!frame || !notice) return;
 

@@ -1009,6 +1009,70 @@ test('25. Verify Hardware GPU Syphon (macOS) & Spout (Windows) Live Stage Transm
 });
 
 // ----------------------------------------------------
+// 26. Test Video Playback Optimization, HTTP 206 Range Streaming, Live Buffer Skip & Layout Fix
+// ----------------------------------------------------
+await asyncTest('26. Verify Live Stage Video Layout Fix, HTTP 206 Range Streaming, Live Buffer Media Skip & Renderer2D Video Fast-Path', async () => {
+  const tmpProjDir = path.join(projectRoot, '.test_video_range_proj');
+  fs.rmSync(tmpProjDir, { recursive: true, force: true });
+  fs.mkdirSync(tmpProjDir, { recursive: true });
+
+  fs.writeFileSync(path.join(tmpProjDir, 'index.html'), '<!DOCTYPE html><html><head></head><body><script src="./sketch.js"></script></body></html>', 'utf-8');
+  fs.writeFileSync(path.join(tmpProjDir, 'sketch.js'), 'function setup() { createCanvas(1920, 1080); }', 'utf-8');
+  const videoPayload = Buffer.from('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ');
+  fs.writeFileSync(path.join(tmpProjDir, 'video.mp4'), videoPayload);
+
+  const pm = new ProjectManager(tmpProjDir);
+  await pm.startServer(0);
+
+  try {
+    // 1. commitToLiveBuffer() skips media files like .mp4 while copying sketch files
+    const commitRes = pm.commitToLiveBuffer();
+    assert.strictEqual(commitRes.success, true, 'commitToLiveBuffer must succeed');
+    assert.ok(fs.existsSync(path.join(tmpProjDir, '.live_buffer', 'sketch.js')), 'commitToLiveBuffer must copy sketch.js');
+    assert.ok(!fs.existsSync(path.join(tmpProjDir, '.live_buffer', 'video.mp4')), 'commitToLiveBuffer must skip copying .mp4 media files');
+
+    // 2. HTTP 206 Partial Content byte-range streaming via /__live/ fallback
+    const baseUrl = pm.getServerUrl();
+    const rangeRes = await fetch(`${baseUrl}/__live/video.mp4`, {
+      headers: { Range: 'bytes=10-19' }
+    });
+    assert.strictEqual(rangeRes.status, 206, 'Video byte-range request must return 206 Partial Content');
+    assert.strictEqual(rangeRes.headers.get('accept-ranges'), 'bytes', 'Response must advertise Accept-Ranges: bytes');
+    assert.strictEqual(rangeRes.headers.get('content-range'), 'bytes 10-19/36', 'Content-Range must match requested bytes');
+    assert.strictEqual(rangeRes.headers.get('content-length'), '10', 'Content-Length must equal requested chunk length');
+    assert.ok((rangeRes.headers.get('cache-control') || '').includes('max-age=3600'), 'Media response must enable max-age=3600 caching');
+    const chunkText = await rangeRes.text();
+    assert.strictEqual(chunkText, 'ABCDEFGHIJ', 'Served byte-range chunk must match bytes 10-19');
+
+    // 3. Invalid byte-range returns 416 Range Not Satisfiable
+    const invalidRes = await fetch(`${baseUrl}/__live/video.mp4`, {
+      headers: { Range: 'bytes=100-200' }
+    });
+    assert.strictEqual(invalidRes.status, 416, 'Out-of-bounds Range request must return 416');
+  } finally {
+    pm.stopServer();
+    fs.rmSync(tmpProjDir, { recursive: true, force: true });
+  }
+
+  // 4. Verify CSS layout fix & Renderer2D video fast-path & occlusion suspension in source files
+  const sandboxPreload = fs.readFileSync(path.join(projectRoot, 'src/preload/sandboxPreload.cjs'), 'utf-8');
+  const sandboxRuntime = fs.readFileSync(path.join(projectRoot, 'src/main/sandboxRuntime.js'), 'utf-8');
+  const templateHtml = fs.readFileSync(path.join(projectRoot, 'templates/default-sketch/index.html'), 'utf-8');
+  const mainIndex = fs.readFileSync(path.join(projectRoot, 'src/main/index.js'), 'utf-8');
+  const rendererMain = fs.readFileSync(path.join(projectRoot, 'src/renderer/main.js'), 'utf-8');
+
+  assert.ok(sandboxPreload.includes('body:has(canvas) > video:not([controls]):not([style*="position"])'), 'sandboxPreload.cjs must hide sketch video element once canvas exists');
+  assert.ok(sandboxRuntime.includes('body:has(canvas) > video:not([controls]):not([style*="position"])'), 'sandboxRuntime.js must hide sketch video element once canvas exists');
+  assert.ok(templateHtml.includes('body:has(canvas) > video:not([controls]):not([style*="position"])'), 'default-sketch/index.html must hide sketch video element once canvas exists');
+  assert.ok(sandboxPreload.includes('flex-direction: column') && sandboxRuntime.includes('flex-direction: column') && templateHtml.includes('flex-direction: column'), 'CSS must stack flex body vertically so <video> never pushes <main> horizontally');
+
+  assert.ok(sandboxPreload.includes('function installP5VideoFastPath'), 'sandboxPreload.cjs must define installP5VideoFastPath');
+  assert.ok(sandboxRuntime.includes('function installP5VideoFastPath'), 'sandboxRuntime.js must define installP5VideoFastPath');
+  assert.ok(mainIndex.includes('occludesMainWindow') && mainIndex.includes('enable-zero-copy'), 'main/index.js must track occludesMainWindow and enable zero-copy GPU compositing');
+  assert.ok(rendererMain.includes('syncBackgroundPreviewSuspension') && rendererMain.includes('sketch:suspendMedia'), 'renderer/main.js must suspend background preview media when occluded');
+});
+
+// ----------------------------------------------------
 // Summary
 // ----------------------------------------------------
 setTimeout(() => {
