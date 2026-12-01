@@ -7,6 +7,17 @@ import { ProjectManager, P5_SOUND_V2_CDN_URL } from '../src/main/projectManager.
 import { PerformanceManager } from '../src/main/performanceManager.js';
 import { OscBridge } from '../src/main/oscBridge.js';
 import { FfmpegExporter, EXPORT_PROFILES, decodeAudioFileToFloat32, getAudioDurationSec } from '../src/main/ffmpegExporter.js';
+import {
+  DEFAULT_P5_STUDIO_SYSTEM_PROMPT,
+  DEFAULT_PROVIDERS,
+  DEFAULT_PRESETS,
+  normalizeChatbotUrl,
+  clampOpacity,
+  ClipboardTracker,
+  sanitizeCodeBlocks,
+  buildCodingPrompt,
+  ChatbotConfigStore
+} from '../src/main/chatbotAssistantManager.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1070,6 +1081,100 @@ await asyncTest('26. Verify Live Stage Video Layout Fix, HTTP 206 Range Streamin
   assert.ok(sandboxRuntime.includes('function installP5VideoFastPath'), 'sandboxRuntime.js must define installP5VideoFastPath');
   assert.ok(mainIndex.includes('occludesMainWindow') && mainIndex.includes('enable-zero-copy'), 'main/index.js must track occludesMainWindow and enable zero-copy GPU compositing');
   assert.ok(rendererMain.includes('syncBackgroundPreviewSuspension') && rendererMain.includes('sketch:suspendMedia'), 'renderer/main.js must suspend background preview media when occluded');
+});
+
+// ----------------------------------------------------
+// 27. Test Evolved AI Chatbot Assistant & macOS Ad-Hoc Signing Hook
+// ----------------------------------------------------
+test('27. Verify Evolved AI Chatbot Assistant, Default System Prompt & macOS Signing Hook', () => {
+  // 1. Default System Prompt & Native Presets
+  assert.ok(DEFAULT_P5_STUDIO_SYSTEM_PROMPT.includes('window.ideAudio'), 'Default System Prompt must document window.ideAudio');
+  assert.ok(DEFAULT_P5_STUDIO_SYSTEM_PROMPT.includes('ideAudio.createFFT'), 'Default System Prompt must document ideAudio.createFFT');
+  assert.ok(DEFAULT_P5_STUDIO_SYSTEM_PROMPT.includes('ideAudio.loadAudio'), 'Default System Prompt must document ideAudio.loadAudio');
+  assert.ok(DEFAULT_P5_STUDIO_SYSTEM_PROMPT.includes('window.ideOSC'), 'Default System Prompt must document window.ideOSC');
+  assert.ok(DEFAULT_P5_STUDIO_SYSTEM_PROMPT.includes('window.ideShader'), 'Default System Prompt must document window.ideShader');
+  assert.ok(DEFAULT_P5_STUDIO_SYSTEM_PROMPT.includes('bindStandardUniforms'), 'Default System Prompt must document bindStandardUniforms');
+  assert.strictEqual(DEFAULT_PRESETS[0].role, DEFAULT_P5_STUDIO_SYSTEM_PROMPT, 'First default preset must use the p5-Studio-PRO System Prompt');
+
+  // 2. Built-in Providers (>= 24)
+  assert.ok(DEFAULT_PROVIDERS.length >= 24, 'Must include full provider list (>= 24)');
+  const providerIds = new Set(DEFAULT_PROVIDERS.map((p) => p.id));
+  for (const reqId of ['chatgpt', 'claude', 'gemini', 'aistudio', 'deepseek', 'qwen', 'perplexity', 'openwebui']) {
+    assert.ok(providerIds.has(reqId), `Built-in providers must include ${reqId}`);
+  }
+
+  // 3. URL Normalization & Safety
+  assert.strictEqual(normalizeChatbotUrl('chatgpt.com'), 'https://chatgpt.com/');
+  assert.strictEqual(normalizeChatbotUrl('localhost:3000'), 'http://localhost:3000/');
+  assert.strictEqual(normalizeChatbotUrl('javascript:alert(1)'), null);
+
+  // 4. Opacity Clamping
+  assert.strictEqual(clampOpacity(0.1), 0.25);
+  assert.strictEqual(clampOpacity(1.5), 1.0);
+  assert.strictEqual(clampOpacity(0.75), 0.75);
+
+  // 5. ClipboardTracker self-write isolation
+  const tracker = new ClipboardTracker(5);
+  tracker.markSelfWrite('output-code-1');
+  assert.strictEqual(tracker.ingestFromSystem('output-code-1'), null, 'Self-written output must not pollute IDE input history');
+  const ideEntry = tracker.ingestFromSystem('function setup() { createCanvas(400, 400); }');
+  assert.ok(ideEntry && ideEntry.lineCount === 1, 'IDE copy must be recorded in history');
+
+  // 6. Code Block Extraction Sanitization & Deduplication
+  const sanitized = sanitizeCodeBlocks([
+    { language: 'javascript', code: 'Copy code\nfunction draw() { background(0); }\n' },
+    { language: 'js', code: 'function draw() { background(0); }' },
+    { language: 'glsl', code: '   ' }
+  ]);
+  assert.strictEqual(sanitized.length, 1, 'Identical blocks after header stripping must deduplicate');
+  assert.strictEqual(sanitized[0].code, 'function draw() { background(0); }');
+
+  // 7. Prompt Builder
+  const builtPrompt = buildCodingPrompt({
+    preset: DEFAULT_PRESETS[0],
+    code: 'background(0);',
+    action: 'refactor',
+    userInstruction: 'Aggiungi barre bassi',
+    ideMeta: { filePath: 'sketch.js', p5Version: '2.3.4', recentErrors: ['[ERROR] ReferenceError: x'] }
+  });
+  assert.ok(builtPrompt.includes('window.ideAudio'), 'Built prompt must include default system prompt');
+  assert.ok(builtPrompt.includes('Aggiungi barre bassi'), 'Built prompt must include user instruction');
+  assert.ok(builtPrompt.includes('File attivo nell\'IDE: `sketch.js`'), 'Built prompt must include active file metadata');
+  assert.ok(builtPrompt.includes('background(0);'), 'Built prompt must include fenced code');
+
+  // 8. ChatbotConfigStore Persistence
+  const tmpStoreDir = path.join(projectRoot, '.test_chatbot_store');
+  fs.rmSync(tmpStoreDir, { recursive: true, force: true });
+  try {
+    const storeFile = path.join(tmpStoreDir, 'cfg.json');
+    const store = new ChatbotConfigStore(storeFile);
+    const added = store.addCustomProvider('MyLocalLLM', '127.0.0.1:8080');
+    assert.ok(added && added.url === 'http://127.0.0.1:8080/');
+    store.updateWindowSettings({ opacity: 0.05 });
+    assert.strictEqual(store.getConfig().window.opacity, 0.25);
+
+    store.upsertPreset({ id: 'p5-studio-pro', name: 'Modified', role: 'custom role' });
+    assert.strictEqual(store.getConfig().presets[0].role, 'custom role');
+    store.resetDefaultPresets();
+    assert.strictEqual(store.getConfig().presets[0].role, DEFAULT_P5_STUDIO_SYSTEM_PROMPT);
+  } finally {
+    fs.rmSync(tmpStoreDir, { recursive: true, force: true });
+  }
+
+  // 9. Evolved UI, Preload & macOS afterPack signing + Gatekeeper script
+  const chatbotHtml = fs.readFileSync(path.join(projectRoot, 'src/main/chatbotBrowser.html'), 'utf-8');
+  assert.ok(chatbotHtml.includes('id="opacity-slider"'), 'chatbotBrowser.html must include opacity slider');
+  assert.ok(chatbotHtml.includes('id="preset-role"'), 'chatbotBrowser.html must include system prompt textarea');
+  assert.ok(chatbotHtml.includes('id="session-profile"'), 'chatbotBrowser.html must include login profile selector');
+  assert.ok(chatbotHtml.includes('id="output-blocks-list"'), 'chatbotBrowser.html must include output blocks list');
+
+  const chatbotPreload = fs.readFileSync(path.join(projectRoot, 'src/preload/chatbotPreload.cjs'), 'utf-8');
+  assert.ok(chatbotPreload.includes('getSnapshot:') && chatbotPreload.includes('injectPrompt:'), 'chatbotPreload.cjs must expose evolved API');
+
+  const pkg = JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf-8'));
+  assert.strictEqual(pkg.build.afterPack, 'scripts/afterPack.cjs', 'package.json must configure afterPack macOS signing hook');
+  assert.ok(fs.existsSync(path.join(projectRoot, 'scripts/afterPack.cjs')), 'scripts/afterPack.cjs must exist');
+  assert.ok(fs.existsSync(path.join(projectRoot, '..', 'macos-sblocca-app.command')), 'macos-sblocca-app.command must exist in repo root');
 });
 
 // ----------------------------------------------------

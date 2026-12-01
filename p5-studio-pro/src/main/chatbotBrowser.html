@@ -3,159 +3,393 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>p5-Studio-PRO - AI Chatbot Browser</title>
+  <title>p5-Studio-PRO - AI Chatbot Assistant</title>
   <style>
     :root {
-      --bg-dark: #0d0f14;
-      --bg-bar: #151821;
+      --bg: #0d0f14;
+      --surface: #151821;
+      --surface-2: #1c202c;
       --bg-input: #0a0c10;
       --border: #252b3b;
       --text: #e2e8f0;
-      --text-muted: #8b95a5;
+      --muted: #8b95a5;
       --accent-cyan: #00f0ff;
       --accent-amber: #ffb700;
       --accent-green: #10b981;
+      --danger: #e05d6f;
+      --font-sans: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
       width: 100%;
       height: 100%;
-      background: var(--bg-dark);
+      background: var(--bg);
       color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
+      font-family: var(--font-sans);
+      font-size: 12px;
       display: flex;
       flex-direction: column;
       overflow: hidden;
     }
-    .nav-bar {
+
+    /* TOP BAR */
+    .topbar {
       display: flex;
       align-items: center;
       gap: 6px;
-      padding: 7px 10px;
-      background: var(--bg-bar);
+      padding: 6px 10px;
+      background: var(--surface);
       border-bottom: 1px solid var(--border);
       flex-shrink: 0;
+      user-select: none;
     }
-    .bridge-bar {
+    .nav-group {
       display: flex;
       align-items: center;
-      justify-content: space-between;
+      gap: 4px;
+    }
+    .url-group {
+      flex: 1;
+      display: flex;
+      align-items: center;
       gap: 6px;
-      padding: 5px 10px;
-      background: #10131b;
-      border-bottom: 1px solid var(--border);
+      min-width: 0;
+    }
+    .window-controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
       flex-shrink: 0;
-      flex-wrap: wrap;
     }
-    .bridge-left, .bridge-right {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      flex-wrap: wrap;
-    }
+
     .btn {
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 5px;
       padding: 5px 9px;
       font-size: 11.5px;
       font-weight: 600;
       border-radius: 5px;
       border: 1px solid var(--border);
-      background: #1c202c;
+      background: var(--surface-2);
       color: var(--text);
       cursor: pointer;
       white-space: nowrap;
       transition: all 0.15s ease;
     }
-    .btn:hover { background: #262c3d; border-color: #3a435a; }
-    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
-    .btn-icon { padding: 5px 7px; font-size: 13px; line-height: 1; }
-    .btn-pin.active {
+    .btn:hover:not(:disabled) { background: #262c3d; border-color: #3a435a; }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-icon { width: 28px; height: 28px; padding: 0; font-size: 13px; }
+    .btn-compact { padding: 4px 8px; font-size: 11px; }
+    .btn-full { width: 100%; }
+    .btn.active, .btn-pin.active {
       background: rgba(0, 240, 255, 0.16);
       border-color: var(--accent-cyan);
       color: var(--accent-cyan);
-      box-shadow: 0 0 8px rgba(0, 240, 255, 0.25);
+      box-shadow: 0 0 8px rgba(0, 240, 255, 0.2);
     }
     .btn-primary {
-      background: rgba(0, 240, 255, 0.14);
+      background: rgba(0, 240, 255, 0.15);
       border-color: rgba(0, 240, 255, 0.45);
       color: var(--accent-cyan);
     }
-    .btn-primary:hover { background: rgba(0, 240, 255, 0.24); }
+    .btn-primary:hover:not(:disabled) { background: rgba(0, 240, 255, 0.25); }
     .btn-apply {
-      background: rgba(16, 185, 129, 0.14);
+      background: rgba(16, 185, 129, 0.15);
       border-color: rgba(16, 185, 129, 0.45);
       color: #34d399;
     }
-    .btn-apply:hover { background: rgba(16, 185, 129, 0.24); }
-    .select-preset {
+    .btn-apply:hover:not(:disabled) { background: rgba(16, 185, 129, 0.26); }
+    .btn-amber {
+      background: rgba(255, 183, 0, 0.14);
+      border-color: rgba(255, 183, 0, 0.45);
+      color: var(--accent-amber);
+    }
+    .btn-amber:hover:not(:disabled) { background: rgba(255, 183, 0, 0.24); }
+    .link-btn {
+      background: transparent;
+      border: none;
+      color: var(--accent-cyan);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 2px 4px;
+    }
+    .link-btn:hover { text-decoration: underline; }
+    .link-btn.danger { color: var(--danger); }
+    .link-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .select-preset, input[type="text"], select, textarea {
       background: var(--bg-input);
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 5px;
-      padding: 5px 7px;
+      padding: 5px 8px;
+      font-family: inherit;
       font-size: 11.5px;
-      font-weight: 600;
-      cursor: pointer;
       outline: none;
+    }
+    .select-preset:focus, input[type="text"]:focus, select:focus, textarea:focus {
+      border-color: var(--accent-cyan);
+    }
+    .select-provider {
+      width: 155px;
+      flex-shrink: 0;
+      font-weight: 600;
     }
     .url-input {
       flex: 1;
-      min-width: 120px;
-      background: var(--bg-input);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 5px;
-      padding: 5px 9px;
-      font-size: 12px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      outline: none;
+      min-width: 110px;
+      font-family: var(--font-mono);
     }
-    .url-input:focus { border-color: var(--accent-cyan); }
     .file-pill {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-family: var(--font-mono);
       font-size: 11px;
       color: var(--accent-amber);
       background: rgba(255, 183, 0, 0.1);
       border: 1px solid rgba(255, 183, 0, 0.3);
       border-radius: 4px;
       padding: 3px 7px;
+      max-width: 140px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
+    .opacity-control {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 3px 7px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .opacity-control input[type="range"] {
+      width: 62px;
+      accent-color: var(--accent-cyan);
+      cursor: pointer;
+    }
+    #opacity-value {
+      width: 31px;
+      text-align: right;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* WORKSPACE */
+    .workspace {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+      overflow: hidden;
+    }
+    #sidebar {
+      width: 365px;
+      min-width: 365px;
+      max-width: 365px;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    #sidebar.collapsed { display: none; }
+
+    .tabs {
+      display: flex;
+      border-bottom: 1px solid var(--border);
+      background: #0b0d12;
+      flex-shrink: 0;
+    }
+    .tab-btn {
+      flex: 1;
+      background: transparent;
+      color: var(--muted);
+      border: none;
+      border-bottom: 2px solid transparent;
+      padding: 8px 6px;
+      cursor: pointer;
+      font-size: 11.5px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+    }
+    .tab-btn.active {
+      color: var(--text);
+      border-bottom-color: var(--accent-cyan);
+      background: var(--surface);
+    }
+    .tab-panel {
+      display: none;
+      flex: 1;
+      flex-direction: column;
+      padding: 10px;
+      gap: 8px;
+      overflow-y: auto;
+    }
+    .tab-panel.active { display: flex; }
+
+    .section-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .inline-btns { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .ide-quick-bar {
+      display: flex;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+    .code-editor {
+      width: 100%;
+      min-height: 135px;
+      max-height: 220px;
+      resize: vertical;
+      background: #0a0c10;
+      color: #dbe4ff;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 1.45;
+      padding: 8px;
+    }
+    .actions-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 5px;
+    }
+    .field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .field-group label {
+      font-size: 10.5px;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .compact-form {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .row-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+    .toggles-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+    .divider {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 2px 0;
+    }
+    .history-list, .blocks-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .history-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 5px 8px;
+      cursor: pointer;
+    }
+    .history-item:hover { border-color: var(--accent-cyan); }
+    .history-snippet {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      flex: 1;
+    }
+    .history-meta {
+      font-size: 10px;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+    .block-card {
+      background: #0a0c10;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+    .block-card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      background: var(--surface-2);
+      padding: 5px 8px;
+      border-bottom: 1px solid var(--border);
+      font-size: 11px;
+    }
+    .block-card pre {
+      margin: 0;
+      padding: 8px;
+      max-height: 155px;
+      overflow: auto;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      line-height: 1.4;
+      color: #dbe4ff;
+    }
+    .badge {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 1px 6px;
+      font-size: 10px;
+      color: var(--text);
+    }
+    .muted { color: var(--muted); font-size: 11px; }
+    .hidden { display: none !important; }
+
+    /* WEBVIEW */
     .webview-wrap {
       position: relative;
       flex: 1;
-      width: 100%;
+      min-width: 0;
       min-height: 0;
-      background: #0d0f14;
+      background: #0b0d12;
+      display: flex;
+      flex-direction: column;
     }
     webview {
       width: 100%;
       height: 100%;
       border: none;
       display: flex;
-    }
-    .status-toast {
-      position: fixed;
-      bottom: 12px;
-      left: 50%;
-      transform: translateX(-50%) translateY(20px);
-      background: #141925;
-      color: var(--text);
-      border: 1px solid var(--accent-cyan);
-      border-radius: 6px;
-      padding: 6px 12px;
-      font-size: 12px;
-      font-weight: 500;
-      opacity: 0;
-      pointer-events: none;
-      transition: all 0.2s ease;
-      z-index: 999;
-      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
-    }
-    .status-toast.visible {
-      opacity: 1;
-      transform: translateX(-50%) translateY(0);
+      flex: 1;
     }
     .loading-line {
       position: absolute;
@@ -168,279 +402,973 @@
       opacity: 0;
       z-index: 20;
     }
-    .loading-line.active {
-      width: 85%;
-      opacity: 1;
+    .loading-line.active { width: 85%; opacity: 1; }
+
+    /* STATUS BAR */
+    .statusbar {
+      height: 26px;
+      min-height: 26px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 0 10px;
+      background: #0b0d12;
+      border-top: 1px solid var(--border);
+      font-size: 11px;
+      color: var(--muted);
+      flex-shrink: 0;
     }
+    .status-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex: 1;
+    }
+    #status-url {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent-green);
+      flex-shrink: 0;
+    }
+    .status-dot.loading { background: var(--accent-amber); }
+    .status-dot.error { background: var(--danger); }
+    .toast-bar {
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 48%;
+    }
+    .toast-bar.success { color: #34d399; }
+    .toast-bar.error { color: var(--danger); }
+    .toast-bar.info { color: var(--accent-cyan); }
   </style>
 </head>
 <body>
-  <div class="nav-bar">
-    <button id="btn-back" class="btn btn-icon" title="Indietro">←</button>
-    <button id="btn-forward" class="btn btn-icon" title="Avanti">→</button>
-    <button id="btn-reload" class="btn btn-icon" title="Ricarica pagina">↻</button>
-
-    <select id="select-chatbot-preset" class="select-preset" title="Scegli un chatbot o sito">
-      <option value="https://chatgpt.com">ChatGPT</option>
-      <option value="https://claude.ai">Claude</option>
-      <option value="https://gemini.google.com">Gemini</option>
-      <option value="https://chat.deepseek.com">DeepSeek</option>
-      <option value="https://www.perplexity.ai">Perplexity</option>
-      <option value="https://aistudio.google.com">Google AI Studio</option>
-      <option value="https://p5js.org/reference/">p5.js Reference</option>
-      <option value="custom">URL Personalizzato</option>
-    </select>
-
-    <input id="input-url" class="url-input" type="text" placeholder="https://chatgpt.com" />
-    <button id="btn-go" class="btn">Vai</button>
-
-    <button id="btn-always-on-top" class="btn btn-pin active" title="Mantieni questa finestra sempre in primo piano sopra l'IDE">
-      <span>📌</span>
-      <span id="label-pin">Primo Piano</span>
-    </button>
-  </div>
-
-  <div class="bridge-bar">
-    <div class="bridge-left">
-      <span class="file-pill" id="badge-active-file">sketch.js</span>
-      <button id="btn-copy-code" class="btn btn-primary" title="Copia il codice del file attivo nell'IDE negli appunti pronto da incollare nel chatbot">
-        📋 Copia Codice IDE
-      </button>
-      <button id="btn-copy-with-errors" class="btn" title="Copia codice del file attivo + ultimi errori/log dalla console IDE">
-        🐞 + Console
-      </button>
+  <header class="topbar">
+    <div class="nav-group">
+      <button id="btn-sidebar" class="btn btn-icon active" title="Mostra/Nascondi Pannello Assistente (Cmd/Ctrl+Shift+B)">☰</button>
+      <button id="btn-back" class="btn btn-icon" title="Indietro">←</button>
+      <button id="btn-forward" class="btn btn-icon" title="Avanti">→</button>
+      <button id="btn-reload" class="btn btn-icon" title="Ricarica pagina (Cmd/Ctrl+R)">↻</button>
     </div>
-    <div class="bridge-right">
-      <button id="btn-extract-apply" class="btn btn-apply" title="Estrae l'ultimo blocco di codice generato dal chatbot nella pagina e lo applica al file attivo nell'IDE">
-        ✨ Applica Ultimo Codice
-      </button>
-      <button id="btn-paste-apply" class="btn btn-apply" title="Applica il codice copiato negli appunti direttamente nel file attivo nell'IDE (con Cmd/Ctrl+Z per annullare)">
-        📥 Appunti → IDE
-      </button>
+
+    <div class="url-group">
+      <select id="select-chatbot-preset" class="select-preset select-provider" title="Scegli Chatbot LLM o strumento"></select>
+      <input id="input-url" class="url-input" type="text" placeholder="https://chatgpt.com/ o localhost:3000" spellcheck="false" />
+      <button id="btn-go" class="btn">Vai</button>
     </div>
-  </div>
 
-  <div class="webview-wrap">
-    <div id="loading-line" class="loading-line"></div>
-    <webview
-      id="chatbot-webview"
-      partition="persist:chatbot"
-      allowpopups
-      src="https://chatgpt.com"
-    ></webview>
-  </div>
+    <div class="window-controls">
+      <span class="file-pill" id="badge-active-file" title="File attivo nell'IDE">sketch.js</span>
+      <button id="btn-always-on-top" class="btn btn-pin active" title="Always on Top (Cmd/Ctrl+Shift+T)">
+        <span>📌</span>
+        <span>Pin Top</span>
+      </button>
+      <label class="opacity-control" title="Trasparenza Finestra">
+        <span>α</span>
+        <input id="opacity-slider" type="range" min="25" max="100" step="1" value="96" />
+        <span id="opacity-value">96%</span>
+      </label>
+    </div>
+  </header>
 
-  <div id="status-toast" class="status-toast"></div>
+  <main class="workspace">
+    <aside id="sidebar">
+      <nav class="tabs">
+        <button class="tab-btn active" data-tab="clipboard">Codice &amp; IDE</button>
+        <button class="tab-btn" data-tab="params">Parametri</button>
+        <button class="tab-btn" data-tab="output">Output <span id="output-badge" class="badge">0</span></button>
+      </nav>
+
+      <!-- TAB 1: CODICE & IDE -->
+      <section id="tab-clipboard" class="tab-panel active">
+        <div class="section-header">
+          <span>Codice (IDE / Clipboard)</span>
+          <span id="clipboard-meta" class="muted">Vuoto</span>
+        </div>
+
+        <div class="ide-quick-bar">
+          <button id="btn-load-ide" class="btn btn-compact btn-primary" title="Carica il codice del file attivo nell'IDE dentro questa casella">📄 Carica da IDE</button>
+          <button id="btn-copy-code" class="btn btn-compact" title="Copia Prompt + System Prompt + Codice IDE negli appunti">📋 Copia Prompt + IDE</button>
+          <button id="btn-copy-with-errors" class="btn btn-compact" title="Copia Prompt + Codice IDE + Errori Console negli appunti">🐞 + Console</button>
+        </div>
+
+        <textarea id="clipboard-preview" class="code-editor" spellcheck="false" placeholder="Copia codice (Cmd/Ctrl+C) oppure clicca 'Carica da IDE'. Se lasci vuoto e clicchi un'azione, verrà usato automaticamente il file attivo in p5-Studio-PRO."></textarea>
+
+        <div class="field-group">
+          <label for="user-instruction">Istruzione extra (opzionale)</label>
+          <input id="user-instruction" type="text" placeholder="Es: Usa ideAudio per far reagire i cerchi ai bassi..." />
+        </div>
+
+        <div class="actions-grid">
+          <button class="btn btn-primary action-btn" data-action="send" title="Inietta System Prompt + parametri + codice nella chat (Cmd/Ctrl+Shift+I)">🚀 Invia in Chat</button>
+          <button class="btn action-btn" data-action="fix" title="Invia codice + log errori console per correzione">🔧 Fix Bug</button>
+          <button class="btn action-btn" data-action="refactor" title="Converti lo sketch alle API native ideAudio/ideOSC/ideShader">♻️ Refactor p5-PRO</button>
+          <button class="btn action-btn" data-action="explain" title="Spiega funzionamento, parametri e pipeline">📖 Spiega</button>
+          <button class="btn action-btn" data-action="tests" title="Aggiungi validazioni / casi limite">🧪 Casi Limite</button>
+          <button class="btn btn-amber action-btn" data-action="system" title="Invia solo il System Prompt di contesto p5-Studio-PRO per istruire la chat">🧠 System Prompt</button>
+        </div>
+
+        <div class="ide-quick-bar">
+          <button id="btn-extract-apply" class="btn btn-apply" style="flex:1" title="Estrae l'ultimo blocco di codice dalla chat e lo applica nel file attivo dell'IDE">✨ Applica Ultimo → IDE</button>
+          <button id="btn-paste-apply" class="btn btn-apply" title="Applica il codice dagli appunti nell'IDE">📥 Appunti → IDE</button>
+          <button id="btn-copy-latest-output" class="btn" title="Copia l'ultimo blocco generato negli appunti (Cmd/Ctrl+Shift+K)">📋</button>
+        </div>
+
+        <div class="section-header" style="margin-top:4px;">
+          <span>Cronologia Clipboard</span>
+          <button id="btn-clear-history" class="link-btn">Pulisci</button>
+        </div>
+        <div id="clipboard-history" class="history-list"></div>
+      </section>
+
+      <!-- TAB 2: PARAMETRI OPERATIVI -->
+      <section id="tab-params" class="tab-panel">
+        <div class="section-header">
+          <span>Preset Operativo Attivo</span>
+          <div class="inline-btns">
+            <button id="btn-new-preset" class="link-btn">+ Nuovo</button>
+            <button id="btn-reset-presets" class="link-btn" title="Ripristina i preset default p5-Studio-PRO">Reset Default</button>
+            <button id="btn-delete-preset" class="link-btn danger">Elimina</button>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <select id="preset-select"></select>
+        </div>
+
+        <form id="preset-form" class="compact-form">
+          <div class="field-group">
+            <label for="preset-name">Nome Preset</label>
+            <input id="preset-name" type="text" required />
+          </div>
+
+          <div class="row-2">
+            <div class="field-group">
+              <label for="preset-lang">Linguaggio / Stack</label>
+              <input id="preset-lang" type="text" placeholder="javascript, glsl, Auto-detect..." />
+            </div>
+            <div class="field-group">
+              <label for="preset-output">Formato Risposta</label>
+              <select id="preset-output">
+                <option value="code-only">Solo codice</option>
+                <option value="code-and-brief">Codice + breve nota</option>
+                <option value="diff-only">Diff / Fix mirato</option>
+                <option value="detailed">Analisi dettagliata</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label for="preset-role">
+              <span>Ruolo / System Prompt Default</span>
+              <button type="button" id="btn-copy-sysprompt" class="link-btn">📋 Copia Prompt</button>
+            </label>
+            <textarea id="preset-role" rows="6"></textarea>
+          </div>
+
+          <div class="field-group">
+            <label for="preset-rules">Regole Operative</label>
+            <textarea id="preset-rules" rows="2"></textarea>
+          </div>
+
+          <div class="row-2">
+            <div class="field-group">
+              <label for="preset-prefix">Prefisso</label>
+              <input id="preset-prefix" type="text" placeholder="Opzionale..." />
+            </div>
+            <div class="field-group">
+              <label for="preset-suffix">Suffisso</label>
+              <input id="preset-suffix" type="text" placeholder="Opzionale..." />
+            </div>
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-full">Salva Preset Operativo</button>
+        </form>
+
+        <hr class="divider" />
+
+        <div class="section-header">
+          <span>Comportamento &amp; Finestra</span>
+        </div>
+
+        <div class="toggles-list">
+          <label class="checkbox-row">
+            <input id="chk-auto-submit" type="checkbox" />
+            <span>Auto-invia dopo iniezione in chat</span>
+          </label>
+          <label class="checkbox-row">
+            <input id="chk-auto-copy" type="checkbox" />
+            <span>Auto-copia nuovo codice generato in clipboard</span>
+          </label>
+          <label class="checkbox-row">
+            <input id="chk-polling" type="checkbox" />
+            <span>Monitora clipboard IDE automaticamente</span>
+          </label>
+          <label class="checkbox-row">
+            <input id="chk-focus-opacity" type="checkbox" />
+            <span>Opacità 100% quando la finestra ha il focus</span>
+          </label>
+        </div>
+
+        <div class="row-2">
+          <div class="field-group">
+            <label for="session-profile">Profilo Login</label>
+            <select id="session-profile"></select>
+          </div>
+          <div class="field-group">
+            <label for="session-zoom">Zoom (<span id="zoom-label">100%</span>)</label>
+            <input id="session-zoom" type="range" min="60" max="160" step="5" value="100" />
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label for="session-ua">User-Agent Browser</label>
+          <select id="session-ua">
+            <option value="auto">Chrome Standard (Auto OS)</option>
+            <option value="chrome-mac">Chrome macOS</option>
+            <option value="chrome-win">Chrome Windows</option>
+            <option value="firefox-mac">Firefox macOS (Google Login fallback)</option>
+            <option value="firefox-win">Firefox Windows (Google Login fallback)</option>
+            <option value="custom">Personalizzato</option>
+          </select>
+        </div>
+
+        <div id="custom-ua-wrap" class="field-group hidden">
+          <input id="session-custom-ua" type="text" placeholder="Mozilla/5.0 ..." />
+        </div>
+
+        <button id="btn-clear-session" class="btn btn-full">Logout / Pulisci Cookie Profilo</button>
+
+        <hr class="divider" />
+
+        <div class="section-header">
+          <span>Chatbot Personalizzati</span>
+        </div>
+        <form id="add-provider-form" class="compact-form">
+          <div class="row-2">
+            <input id="new-provider-name" type="text" placeholder="Nome (es. Ollama)" required />
+            <input id="new-provider-url" type="text" placeholder="URL (es. localhost:3000)" required />
+          </div>
+          <button type="submit" class="btn btn-full">+ Aggiungi ai Preferiti</button>
+        </form>
+        <div id="custom-providers-list" class="history-list"></div>
+      </section>
+
+      <!-- TAB 3: OUTPUT ESTRATTO -->
+      <section id="tab-output" class="tab-panel">
+        <div class="section-header">
+          <span>Blocchi Codice dalla Chat</span>
+          <button id="btn-refresh-blocks" class="link-btn">Aggiorna</button>
+        </div>
+        <p class="muted">I blocchi generati dal chatbot appaiono qui in tempo reale: applicali con 1 click al file attivo in p5-Studio-PRO o copiali.</p>
+        <div id="output-blocks-list" class="blocks-list"></div>
+      </section>
+    </aside>
+
+    <section class="webview-wrap" id="webview-wrap">
+      <div id="loading-line" class="loading-line"></div>
+      <webview
+        id="chatbot-webview"
+        partition="persist:chatbot"
+        allowpopups
+        src="https://chatgpt.com/"
+      ></webview>
+    </section>
+  </main>
+
+  <footer class="statusbar">
+    <div class="status-left">
+      <span id="status-indicator" class="status-dot"></span>
+      <span id="status-url">Pronto</span>
+    </div>
+    <div id="toast-bar" class="toast-bar"></div>
+    <div id="status-profile">Profilo: default</div>
+  </footer>
 
   <script>
-    const webview = document.getElementById('chatbot-webview');
-    const urlInput = document.getElementById('input-url');
-    const presetSelect = document.getElementById('select-chatbot-preset');
-    const btnBack = document.getElementById('btn-back');
-    const btnForward = document.getElementById('btn-forward');
-    const btnReload = document.getElementById('btn-reload');
-    const btnGo = document.getElementById('btn-go');
-    const btnPin = document.getElementById('btn-always-on-top');
+    const api = window.chatbotAPI;
+    let webview = document.getElementById('chatbot-webview');
+    const webviewWrap = document.getElementById('webview-wrap');
     const loadingLine = document.getElementById('loading-line');
-    const toast = document.getElementById('status-toast');
-    const badgeActiveFile = document.getElementById('badge-active-file');
 
+    const els = {
+      btnSidebar: document.getElementById('btn-sidebar'),
+      btnBack: document.getElementById('btn-back'),
+      btnForward: document.getElementById('btn-forward'),
+      btnReload: document.getElementById('btn-reload'),
+      presetProvider: document.getElementById('select-chatbot-preset'),
+      urlInput: document.getElementById('input-url'),
+      btnGo: document.getElementById('btn-go'),
+      badgeActiveFile: document.getElementById('badge-active-file'),
+      btnPin: document.getElementById('btn-always-on-top'),
+      opacitySlider: document.getElementById('opacity-slider'),
+      opacityValue: document.getElementById('opacity-value'),
+      sidebar: document.getElementById('sidebar'),
+      clipboardPreview: document.getElementById('clipboard-preview'),
+      clipboardMeta: document.getElementById('clipboard-meta'),
+      userInstruction: document.getElementById('user-instruction'),
+      clipboardHistory: document.getElementById('clipboard-history'),
+      btnClearHistory: document.getElementById('btn-clear-history'),
+      btnLoadIde: document.getElementById('btn-load-ide'),
+      btnCopyCode: document.getElementById('btn-copy-code'),
+      btnCopyWithErrors: document.getElementById('btn-copy-with-errors'),
+      btnExtractApply: document.getElementById('btn-extract-apply'),
+      btnPasteApply: document.getElementById('btn-paste-apply'),
+      btnCopyLatestOutput: document.getElementById('btn-copy-latest-output'),
+      presetSelect: document.getElementById('preset-select'),
+      btnNewPreset: document.getElementById('btn-new-preset'),
+      btnResetPresets: document.getElementById('btn-reset-presets'),
+      btnDeletePreset: document.getElementById('btn-delete-preset'),
+      presetForm: document.getElementById('preset-form'),
+      presetName: document.getElementById('preset-name'),
+      presetLang: document.getElementById('preset-lang'),
+      presetOutput: document.getElementById('preset-output'),
+      presetRole: document.getElementById('preset-role'),
+      btnCopySysprompt: document.getElementById('btn-copy-sysprompt'),
+      presetRules: document.getElementById('preset-rules'),
+      presetPrefix: document.getElementById('preset-prefix'),
+      presetSuffix: document.getElementById('preset-suffix'),
+      chkAutoSubmit: document.getElementById('chk-auto-submit'),
+      chkAutoCopy: document.getElementById('chk-auto-copy'),
+      chkPolling: document.getElementById('chk-polling'),
+      chkFocusOpacity: document.getElementById('chk-focus-opacity'),
+      sessionProfile: document.getElementById('session-profile'),
+      sessionZoom: document.getElementById('session-zoom'),
+      zoomLabel: document.getElementById('zoom-label'),
+      sessionUa: document.getElementById('session-ua'),
+      customUaWrap: document.getElementById('custom-ua-wrap'),
+      sessionCustomUa: document.getElementById('session-custom-ua'),
+      btnClearSession: document.getElementById('btn-clear-session'),
+      addProviderForm: document.getElementById('add-provider-form'),
+      newProviderName: document.getElementById('new-provider-name'),
+      newProviderUrl: document.getElementById('new-provider-url'),
+      customProvidersList: document.getElementById('custom-providers-list'),
+      btnRefreshBlocks: document.getElementById('btn-refresh-blocks'),
+      outputBlocksList: document.getElementById('output-blocks-list'),
+      outputBadge: document.getElementById('output-badge'),
+      statusIndicator: document.getElementById('status-indicator'),
+      statusUrl: document.getElementById('status-url'),
+      statusProfile: document.getElementById('status-profile'),
+      toastBar: document.getElementById('toast-bar')
+    };
+
+    let currentConfig = null;
+    let currentPartition = 'persist:chatbot';
     let toastTimer = null;
-    function showToast(msg) {
-      toast.textContent = msg;
-      toast.classList.add('visible');
+
+    function showToast(msg, kind = 'info') {
+      const payload = typeof msg === 'object' && msg !== null ? msg : { message: msg, kind };
+      els.toastBar.textContent = payload.message || '';
+      els.toastBar.className = `toast-bar ${payload.kind || 'info'}`;
       if (toastTimer) clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => toast.classList.remove('visible'), 2600);
+      toastTimer = setTimeout(() => {
+        els.toastBar.textContent = '';
+        els.toastBar.className = 'toast-bar';
+      }, 4000);
     }
 
-    function normalizeUrl(raw) {
-      let val = (raw || '').trim();
-      if (!val) return 'https://chatgpt.com';
-      if (!/^https?:\/\//i.test(val)) {
-        if (/^(localhost|127\.0\.0\.1)(:\d+)?/i.test(val)) {
-          val = `http://${val}`;
-        } else {
-          val = `https://${val}`;
-        }
-      }
-      return val;
-    }
-
-    function syncPresetSelection(currentUrl) {
-      const opts = Array.from(presetSelect.options).map(o => o.value).filter(v => v !== 'custom');
-      const matched = opts.find(prefix => currentUrl && currentUrl.startsWith(prefix));
-      presetSelect.value = matched || 'custom';
-    }
-
-    function navigateTo(rawUrl) {
-      const target = normalizeUrl(rawUrl);
-      urlInput.value = target;
-      syncPresetSelection(target);
+    function updateNavButtons() {
       try {
-        localStorage.setItem('p5_studio_chatbot_last_url', target);
-      } catch (e) {}
-      webview.loadURL(target);
+        els.btnBack.disabled = !webview || typeof webview.canGoBack !== 'function' || !webview.canGoBack();
+        els.btnForward.disabled = !webview || typeof webview.canGoForward !== 'function' || !webview.canGoForward();
+      } catch (_) {}
     }
 
-    // Restore last URL
-    try {
-      const savedUrl = localStorage.getItem('p5_studio_chatbot_last_url');
-      if (savedUrl) {
-        urlInput.value = savedUrl;
-        webview.setAttribute('src', savedUrl);
-        syncPresetSelection(savedUrl);
-      } else {
-        urlInput.value = 'https://chatgpt.com';
-      }
-    } catch (e) {
-      urlInput.value = 'https://chatgpt.com';
-    }
-
-    btnBack.addEventListener('click', () => { if (webview.canGoBack()) webview.goBack(); });
-    btnForward.addEventListener('click', () => { if (webview.canGoForward()) webview.goForward(); });
-    btnReload.addEventListener('click', () => webview.reload());
-    btnGo.addEventListener('click', () => navigateTo(urlInput.value));
-    urlInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        navigateTo(urlInput.value);
-      }
-    });
-    presetSelect.addEventListener('change', () => {
-      if (presetSelect.value !== 'custom') {
-        navigateTo(presetSelect.value);
-      } else {
-        urlInput.focus();
-        urlInput.select();
-      }
-    });
-
-    webview.addEventListener('did-start-loading', () => {
-      loadingLine.classList.add('active');
-    });
-    webview.addEventListener('did-stop-loading', () => {
-      loadingLine.classList.remove('active');
-      const current = webview.getURL();
-      if (current) {
-        urlInput.value = current;
-        syncPresetSelection(current);
+    function bindWebviewEvents(wv) {
+      wv.addEventListener('did-start-loading', () => {
+        loadingLine.classList.add('active');
+        els.statusIndicator.className = 'status-dot loading';
+      });
+      wv.addEventListener('did-stop-loading', () => {
+        loadingLine.classList.remove('active');
+        els.statusIndicator.className = 'status-dot';
         try {
-          localStorage.setItem('p5_studio_chatbot_last_url', current);
-        } catch (e) {}
-      }
-    });
-    webview.addEventListener('did-navigate', (e) => {
-      if (e.url) {
-        urlInput.value = e.url;
-        syncPresetSelection(e.url);
-      }
-    });
-
-    // Always On Top toggle
-    function syncPinUI(isPinned) {
-      btnPin.classList.toggle('active', !!isPinned);
-      btnPin.title = isPinned
-        ? 'Finestra sempre in primo piano (clicca per disattivare)'
-        : 'Finestra normale (clicca per mantenere sempre in primo piano)';
+          const current = wv.getURL();
+          if (current) {
+            els.urlInput.value = current;
+            els.statusUrl.textContent = current;
+            if (api) api.setTarget(current);
+          }
+          updateNavButtons();
+        } catch (_) {}
+      });
+      wv.addEventListener('did-navigate', (e) => {
+        if (e.url) {
+          els.urlInput.value = e.url;
+          els.statusUrl.textContent = e.url;
+          syncProviderSelection(e.url);
+          if (api) api.setTarget(e.url);
+        }
+        updateNavButtons();
+      });
+      wv.addEventListener('did-navigate-in-page', (e) => {
+        if (e.url) {
+          els.urlInput.value = e.url;
+          els.statusUrl.textContent = e.url;
+          if (api) api.setTarget(e.url);
+        }
+        updateNavButtons();
+      });
+      wv.addEventListener('did-fail-load', (e) => {
+        if (e.errorCode === -3) return;
+        loadingLine.classList.remove('active');
+        els.statusIndicator.className = 'status-dot error';
+        els.statusUrl.textContent = `Errore (${e.errorCode}): ${e.errorDescription || ''}`;
+      });
     }
 
-    if (window.chatbotAPI) {
-      window.chatbotAPI.getStatus().then((st) => {
-        if (st) {
-          syncPinUI(st.isAlwaysOnTop);
-          if (st.activeFile) badgeActiveFile.textContent = st.activeFile;
+    function mountWebview(partition, url) {
+      const fresh = document.createElement('webview');
+      fresh.id = 'chatbot-webview';
+      fresh.setAttribute('partition', partition);
+      fresh.setAttribute('allowpopups', '');
+      fresh.setAttribute('src', url);
+      if (webview && webview.parentNode === webviewWrap) {
+        webviewWrap.replaceChild(fresh, webview);
+      } else {
+        webviewWrap.appendChild(fresh);
+      }
+      webview = fresh;
+      bindWebviewEvents(webview);
+    }
+
+    function syncProviderSelection(url, providerId) {
+      if (!currentConfig) return;
+      const matched = currentConfig.providers.find(
+        (p) => (providerId && p.id === providerId) || (url && url.startsWith(p.url))
+      );
+      els.presetProvider.value = matched ? matched.id : '__custom__';
+    }
+
+    async function navigateTo(rawUrl, providerId) {
+      if (!api) return;
+      const res = await api.setTarget(rawUrl, providerId);
+      if (!res || !res.ok) {
+        showToast(res?.error || 'URL non valido', 'error');
+        return;
+      }
+      els.urlInput.value = res.url;
+      els.statusUrl.textContent = res.url;
+      syncProviderSelection(res.url, providerId);
+      try {
+        if (webview && typeof webview.loadURL === 'function') {
+          webview.loadURL(res.url);
+        }
+      } catch (_) {
+        mountWebview(currentPartition, res.url);
+      }
+    }
+
+    function renderProviders(config) {
+      els.presetProvider.innerHTML = '';
+      for (const p of config.providers) {
+        const opt = document.createElement('option');
+        opt.value = p.id;
+        opt.textContent = p.name;
+        els.presetProvider.appendChild(opt);
+      }
+      const customOpt = document.createElement('option');
+      customOpt.value = '__custom__';
+      customOpt.textContent = 'URL Manuale...';
+      els.presetProvider.appendChild(customOpt);
+      syncProviderSelection(config.activeUrl, config.activeProviderId);
+
+      els.customProvidersList.innerHTML = '';
+      const customOnly = config.providers.filter((p) => !p.builtIn);
+      if (customOnly.length === 0) {
+        const empty = document.createElement('p');
+        empty.className = 'muted';
+        empty.textContent = 'Nessun chatbot personalizzato aggiunto.';
+        els.customProvidersList.appendChild(empty);
+        return;
+      }
+
+      for (const p of customOnly) {
+        const row = document.createElement('div');
+        row.className = 'history-item';
+
+        const label = document.createElement('span');
+        label.className = 'history-snippet';
+        label.textContent = `${p.name} — ${p.url}`;
+        label.addEventListener('click', () => void navigateTo(p.url, p.id));
+
+        const del = document.createElement('button');
+        del.className = 'link-btn danger';
+        del.textContent = 'Rimuovi';
+        del.addEventListener('click', (e) => {
+          e.stopPropagation();
+          void api.removeProvider(p.id);
+        });
+
+        row.append(label, del);
+        els.customProvidersList.appendChild(row);
+      }
+    }
+
+    function renderPresets(config) {
+      els.presetSelect.innerHTML = '';
+      for (const p of config.presets) {
+        const opt = document.createElement('option');
+        opt.value = p.id;
+        opt.textContent = p.name;
+        els.presetSelect.appendChild(opt);
+      }
+      els.presetSelect.value = config.activePresetId;
+      els.btnDeletePreset.disabled = config.presets.length <= 1;
+
+      const active = config.presets.find((p) => p.id === config.activePresetId) || config.presets[0];
+      if (active) {
+        els.presetName.value = active.name || '';
+        els.presetLang.value = active.targetLanguage || 'Auto-detect';
+        els.presetOutput.value = active.outputMode || 'code-and-brief';
+        els.presetRole.value = active.role || '';
+        els.presetRules.value = active.customRules || '';
+        els.presetPrefix.value = active.prefix || '';
+        els.presetSuffix.value = active.suffix || '';
+      }
+    }
+
+    function renderConfig(config) {
+      currentConfig = config;
+      els.btnPin.classList.toggle('active', !!config.window.alwaysOnTop);
+      const pct = Math.round((config.window.opacity ?? 0.96) * 100);
+      els.opacitySlider.value = String(pct);
+      els.opacityValue.textContent = `${pct}%`;
+
+      els.sidebar.classList.toggle('collapsed', !config.window.sidebarOpen);
+      els.btnSidebar.classList.toggle('active', !!config.window.sidebarOpen);
+
+      if (document.activeElement !== els.urlInput) {
+        els.urlInput.value = config.activeUrl || 'https://chatgpt.com/';
+      }
+
+      els.chkAutoSubmit.checked = !!config.session.autoSubmit;
+      els.chkAutoCopy.checked = !!config.session.autoCopyGeneratedCode;
+      els.chkPolling.checked = !!config.session.clipboardPollingEnabled;
+      els.chkFocusOpacity.checked = !!config.window.fullOpacityOnFocus;
+
+      els.sessionProfile.value = config.session.profileId || 'default';
+      const zoomPct = Math.round((config.session.zoomFactor || 1.0) * 100);
+      els.sessionZoom.value = String(zoomPct);
+      els.zoomLabel.textContent = `${zoomPct}%`;
+      els.sessionUa.value = config.session.userAgentMode || 'auto';
+      els.sessionCustomUa.value = config.session.customUserAgent || '';
+      els.customUaWrap.classList.toggle('hidden', config.session.userAgentMode !== 'custom');
+      els.statusProfile.textContent = `Profilo: ${config.session.profileId || 'default'}`;
+
+      renderProviders(config);
+      renderPresets(config);
+    }
+
+    function renderClipboard(latest, history) {
+      if (latest) {
+        els.clipboardPreview.value = latest.text;
+        els.clipboardMeta.textContent = `${latest.lineCount} righe • ${latest.charCount} car.`;
+      } else if (!els.clipboardPreview.value) {
+        els.clipboardMeta.textContent = 'Vuoto';
+      }
+
+      els.clipboardHistory.innerHTML = '';
+      if (!history || history.length === 0) {
+        const empty = document.createElement('p');
+        empty.className = 'muted';
+        empty.textContent = 'Nessuna copia recente nella clipboard.';
+        els.clipboardHistory.appendChild(empty);
+        return;
+      }
+
+      for (const item of history) {
+        const row = document.createElement('div');
+        row.className = 'history-item';
+
+        const snippet = document.createElement('span');
+        snippet.className = 'history-snippet';
+        snippet.textContent = item.text.replace(/\s+/g, ' ').slice(0, 70);
+
+        const meta = document.createElement('span');
+        meta.className = 'history-meta';
+        meta.textContent = `${item.lineCount}L`;
+
+        row.addEventListener('click', () => {
+          els.clipboardPreview.value = item.text;
+          els.clipboardMeta.textContent = `${item.lineCount} righe • ${item.charCount} car.`;
+        });
+
+        row.append(snippet, meta);
+        els.clipboardHistory.appendChild(row);
+      }
+    }
+
+    function stripMarkdownFence(text) {
+      const m = String(text || '').trim().match(/^```[a-zA-Z0-9_-]*\r?\n([\s\S]*?)\r?\n```$/);
+      return m ? m[1] : String(text || '');
+    }
+
+    async function applyCodeToIde(codeText) {
+      const res = await api.applyCode(codeText, 'replace');
+      if (res && res.success) {
+        showToast(`✨ Applicato a ${res.filePath || 'editor'} (Cmd/Ctrl+Z per annullare)`, 'success');
+      } else {
+        showToast('Apri un file nell\'editor IDE prima di applicare', 'error');
+      }
+    }
+
+    function renderExtractedBlocks(blocks) {
+      const list = Array.isArray(blocks) ? blocks : [];
+      els.outputBadge.textContent = String(list.length);
+      els.outputBlocksList.innerHTML = '';
+
+      if (list.length === 0) {
+        const empty = document.createElement('p');
+        empty.className = 'muted';
+        empty.textContent = 'Nessun blocco di codice rilevato nella chat corrente.';
+        els.outputBlocksList.appendChild(empty);
+        return;
+      }
+
+      const reversed = [...list].reverse();
+      for (const block of reversed) {
+        const card = document.createElement('div');
+        card.className = 'block-card';
+
+        const header = document.createElement('div');
+        header.className = 'block-card-header';
+
+        const title = document.createElement('span');
+        title.textContent = `${block.language} • ${block.lineCount} righe`;
+
+        const btns = document.createElement('div');
+        btns.className = 'inline-btns';
+
+        const applyBtn = document.createElement('button');
+        applyBtn.className = 'btn btn-compact btn-apply';
+        applyBtn.textContent = '✨ Applica → IDE';
+        applyBtn.addEventListener('click', () => void applyCodeToIde(block.code));
+
+        const copyBtn = document.createElement('button');
+        copyBtn.className = 'btn btn-compact';
+        copyBtn.textContent = '📋 Copia';
+        copyBtn.addEventListener('click', () => void api.copyOutputToClipboard(block.code));
+
+        btns.append(applyBtn, copyBtn);
+        header.append(title, btns);
+
+        const pre = document.createElement('pre');
+        pre.textContent = block.code;
+
+        card.append(header, pre);
+        els.outputBlocksList.appendChild(card);
+      }
+    }
+
+    // Tabs switching
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.tab;
+        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+        document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+        btn.classList.add('active');
+        if (target) {
+          document.getElementById(`tab-${target}`)?.classList.add('active');
         }
       });
+    });
 
-      window.chatbotAPI.onStatusChanged((st) => {
-        if (st) syncPinUI(st.isAlwaysOnTop);
+    bindWebviewEvents(webview);
+
+    if (api) {
+      els.btnSidebar.addEventListener('click', () => {
+        if (!currentConfig) return;
+        void api.setSidebarOpen(!currentConfig.window.sidebarOpen);
       });
-
-      window.chatbotAPI.onActiveFileChanged((info) => {
-        if (info && info.activeFile) {
-          badgeActiveFile.textContent = info.activeFile;
+      els.btnBack.addEventListener('click', () => { if (webview.canGoBack()) webview.goBack(); });
+      els.btnForward.addEventListener('click', () => { if (webview.canGoForward()) webview.goForward(); });
+      els.btnReload.addEventListener('click', () => webview.reload());
+      els.btnGo.addEventListener('click', () => void navigateTo(els.urlInput.value, '__custom__'));
+      els.urlInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          void navigateTo(els.urlInput.value, '__custom__');
         }
       });
+      els.presetProvider.addEventListener('change', () => {
+        if (!currentConfig) return;
+        const selectedId = els.presetProvider.value;
+        if (selectedId === '__custom__') {
+          els.urlInput.focus();
+          els.urlInput.select();
+          return;
+        }
+        const prov = currentConfig.providers.find((p) => p.id === selectedId);
+        if (prov) void navigateTo(prov.url, prov.id);
+      });
 
-      btnPin.addEventListener('click', async () => {
-        const nextState = await window.chatbotAPI.toggleAlwaysOnTop();
-        syncPinUI(nextState);
-        try {
-          localStorage.setItem('p5_studio_chatbot_always_on_top', nextState ? 'true' : 'false');
-        } catch (e) {}
+      els.btnPin.addEventListener('click', async () => {
+        const nextState = await api.toggleAlwaysOnTop();
         showToast(nextState ? '📌 Sempre in primo piano ATTIVO' : '📌 Sempre in primo piano disattivato');
       });
 
-      document.getElementById('btn-copy-code').addEventListener('click', async () => {
-        const data = await window.chatbotAPI.getActiveCode();
+      els.opacitySlider.addEventListener('input', () => {
+        const pct = Number(els.opacitySlider.value);
+        els.opacityValue.textContent = `${pct}%`;
+        void api.setOpacity(pct / 100);
+      });
+
+      // Tab 1: Codice & IDE
+      els.btnLoadIde.addEventListener('click', async () => {
+        const data = await api.getActiveCode();
         if (!data || !data.code) {
-          showToast('Nessun file aperto nell\'IDE');
+          showToast('Nessun file aperto nell\'IDE', 'info');
           return;
         }
-        badgeActiveFile.textContent = data.filePath || 'sketch.js';
-        const ext = (data.filePath || 'js').split('.').pop();
-        const promptText = `File attuale \`${data.filePath}\` (p5.js ${data.p5Version || ''}):\n\n\`\`\`${ext}\n${data.code}\n\`\`\`\n\nModifica questo codice e restituisci il file completo aggiornato in un unico blocco di codice.`;
-        window.chatbotAPI.writeClipboard(promptText);
-        showToast(`📋 Copiato ${data.filePath} pronto per il chatbot!`);
+        els.badgeActiveFile.textContent = data.filePath || 'sketch.js';
+        els.clipboardPreview.value = data.code;
+        els.clipboardMeta.textContent = `${data.code.split('\n').length} righe • ${data.code.length} car.`;
+        showToast(`📄 Caricato ${data.filePath} dall'IDE`, 'success');
       });
 
-      document.getElementById('btn-copy-with-errors').addEventListener('click', async () => {
-        const data = await window.chatbotAPI.getActiveCode();
-        if (!data || !data.code) {
-          showToast('Nessun file aperto nell\'IDE');
+      els.clipboardPreview.addEventListener('input', () => {
+        const val = els.clipboardPreview.value;
+        els.clipboardMeta.textContent = val ? `${val.split('\n').length} righe • ${val.length} car.` : 'Vuoto';
+      });
+
+      els.btnCopyCode.addEventListener('click', async () => {
+        const res = await api.buildPrompt({
+          action: 'send',
+          code: els.clipboardPreview.value,
+          userInstruction: els.userInstruction.value,
+          includeConsole: false
+        });
+        if (!res || !res.prompt) {
+          showToast('Impossibile costruire il prompt', 'error');
           return;
         }
-        badgeActiveFile.textContent = data.filePath || 'sketch.js';
-        const ext = (data.filePath || 'js').split('.').pop();
-        const consoleText = (data.recentErrors && data.recentErrors.length > 0)
-          ? `\n\nErrori / Log Console recenti:\n\`\`\`\n${data.recentErrors.join('\n')}\n\`\`\``
-          : '\n\n(Nessun errore recente in console)';
-        const promptText = `File attuale \`${data.filePath}\` (p5.js ${data.p5Version || ''}):\n\n\`\`\`${ext}\n${data.code}\n\`\`\`${consoleText}\n\nCorreggi o modifica il codice e restituisci il file completo aggiornato.`;
-        window.chatbotAPI.writeClipboard(promptText);
-        showToast(`🐞 Copiato ${data.filePath} + console negli appunti!`);
+        await api.copyOutputToClipboard(res.prompt);
+        showToast(`📋 Prompt + ${res.filePath || 'codice'} copiato negli appunti!`, 'success');
       });
 
-      document.getElementById('btn-extract-apply').addEventListener('click', async () => {
-        try {
-          const extracted = await webview.executeJavaScript(`(() => {
-            const blocks = Array.from(document.querySelectorAll('pre code, pre'));
-            const candidates = blocks
-              .map(el => (el.innerText || el.textContent || '').trim())
-              .filter(txt => txt.length > 10);
-            return candidates.length > 0 ? candidates[candidates.length - 1] : null;
-          })()`);
-          if (!extracted) {
-            showToast('Nessun blocco di codice trovato nella pagina — usa "Appunti → IDE" dopo aver copiato');
-            return;
-          }
-          const res = await window.chatbotAPI.applyCode(extracted, 'replace');
-          if (res && res.success) {
-            showToast(`✨ Applicato a ${res.filePath || 'editor'} (Cmd/Ctrl+Z per annullare)`);
-          } else {
-            showToast('Impossibile applicare il codice nell\'editor');
-          }
-        } catch (err) {
-          console.error('[Chatbot] Extract code error:', err);
-          showToast('Usa il tasto Copia del chatbot e clicca "Appunti → IDE"');
-        }
-      });
-
-      document.getElementById('btn-paste-apply').addEventListener('click', async () => {
-        let text = window.chatbotAPI.readClipboard() || '';
-        if (!text.trim()) {
-          showToast('Appunti vuoti! Copia prima il codice generato dal chatbot');
+      els.btnCopyWithErrors.addEventListener('click', async () => {
+        const res = await api.buildPrompt({
+          action: 'fix',
+          code: els.clipboardPreview.value,
+          userInstruction: els.userInstruction.value,
+          includeConsole: true
+        });
+        if (!res || !res.prompt) {
+          showToast('Impossibile costruire il prompt', 'error');
           return;
         }
-        // Strip markdown triple backticks if user copied a fenced code block
-        const fenceMatch = text.trim().match(/^```[a-zA-Z0-9_-]*\r?\n([\s\S]*?)\r?\n```$/);
-        if (fenceMatch) {
-          text = fenceMatch[1];
+        await api.copyOutputToClipboard(res.prompt);
+        showToast(`🐞 Prompt + ${res.filePath || 'codice'} + Console copiato!`, 'success');
+      });
+
+      document.querySelectorAll('.action-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const action = btn.dataset.action || 'send';
+          void api.injectPrompt({
+            action,
+            code: els.clipboardPreview.value,
+            userInstruction: els.userInstruction.value,
+            includeConsole: action === 'fix'
+          });
+        });
+      });
+
+      els.btnExtractApply.addEventListener('click', async () => {
+        const blocks = await api.refreshCodeBlocks();
+        const latest = blocks && blocks.length > 0 ? blocks[blocks.length - 1] : null;
+        if (!latest) {
+          showToast('Nessun blocco trovato nella pagina — usa "Appunti → IDE"', 'info');
+          return;
         }
-        const res = await window.chatbotAPI.applyCode(text, 'replace');
-        if (res && res.success) {
-          showToast(`📥 Applicato da appunti a ${res.filePath || 'editor'} (Cmd/Ctrl+Z per annullare)`);
+        await applyCodeToIde(latest.code);
+      });
+
+      els.btnPasteApply.addEventListener('click', async () => {
+        const raw = api.readClipboard() || '';
+        if (!raw.trim()) {
+          showToast('Appunti vuoti! Copia prima il codice generato dal chatbot', 'info');
+          return;
+        }
+        await applyCodeToIde(stripMarkdownFence(raw));
+      });
+
+      els.btnCopyLatestOutput.addEventListener('click', async () => {
+        const blocks = await api.refreshCodeBlocks();
+        const latest = blocks && blocks.length > 0 ? blocks[blocks.length - 1] : null;
+        if (!latest) {
+          showToast('Nessun blocco di codice rilevato nella chat.', 'info');
+          return;
+        }
+        await api.copyOutputToClipboard(latest.code);
+      });
+
+      els.btnClearHistory.addEventListener('click', () => {
+        els.clipboardPreview.value = '';
+        els.clipboardMeta.textContent = 'Vuoto';
+        void api.clearClipboardHistory();
+      });
+
+      // Tab 2: Parametri Operativi
+      els.presetSelect.addEventListener('change', () => {
+        void api.setActivePreset(els.presetSelect.value);
+      });
+
+      els.btnNewPreset.addEventListener('click', () => {
+        const baseRole = els.presetRole.value || '';
+        void api.upsertPreset({
+          id: `preset-${Date.now().toString(36)}`,
+          name: 'Nuovo Preset p5-Studio-PRO',
+          targetLanguage: 'javascript',
+          outputMode: 'code-and-brief',
+          role: baseRole,
+          customRules: '',
+          prefix: '',
+          suffix: ''
+        });
+      });
+
+      els.btnResetPresets.addEventListener('click', async () => {
+        await api.resetDefaultPresets();
+        showToast('Preset default p5-Studio-PRO ripristinati', 'success');
+      });
+
+      els.btnDeletePreset.addEventListener('click', () => {
+        if (!currentConfig) return;
+        void api.deletePreset(currentConfig.activePresetId);
+      });
+
+      els.btnCopySysprompt.addEventListener('click', () => {
+        const txt = els.presetRole.value || '';
+        if (!txt.trim()) {
+          showToast('System Prompt vuoto', 'info');
+          return;
+        }
+        void api.copyOutputToClipboard(txt);
+        showToast('📋 System Prompt copiato negli appunti!', 'success');
+      });
+
+      els.presetForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!currentConfig) return;
+        await api.upsertPreset({
+          id: currentConfig.activePresetId,
+          name: els.presetName.value,
+          targetLanguage: els.presetLang.value || 'Auto-detect',
+          outputMode: els.presetOutput.value,
+          role: els.presetRole.value,
+          customRules: els.presetRules.value,
+          prefix: els.presetPrefix.value,
+          suffix: els.presetSuffix.value
+        });
+        showToast('Parametri operativi salvati.', 'success');
+      });
+
+      els.chkAutoSubmit.addEventListener('change', () => void api.updateSession({ autoSubmit: els.chkAutoSubmit.checked }));
+      els.chkAutoCopy.addEventListener('change', () => void api.updateSession({ autoCopyGeneratedCode: els.chkAutoCopy.checked }));
+      els.chkPolling.addEventListener('change', () => void api.updateSession({ clipboardPollingEnabled: els.chkPolling.checked }));
+      els.chkFocusOpacity.addEventListener('change', () => void api.setFullOpacityOnFocus(els.chkFocusOpacity.checked));
+
+      els.sessionProfile.addEventListener('change', async () => {
+        const res = await api.updateSession({ profileId: els.sessionProfile.value });
+        if (res && res.profileChanged && res.partition) {
+          currentPartition = res.partition;
+          const targetUrl = (res.config && res.config.activeUrl) || els.urlInput.value || 'https://chatgpt.com/';
+          mountWebview(currentPartition, targetUrl);
+          showToast(`Profilo cambiato in "${els.sessionProfile.value}"`, 'info');
+        }
+      });
+
+      els.sessionZoom.addEventListener('input', () => {
+        const pct = Number(els.sessionZoom.value);
+        els.zoomLabel.textContent = `${pct}%`;
+        void api.updateSession({ zoomFactor: pct / 100 });
+      });
+
+      els.sessionUa.addEventListener('change', () => {
+        const mode = els.sessionUa.value;
+        els.customUaWrap.classList.toggle('hidden', mode !== 'custom');
+        void api.updateSession({ userAgentMode: mode });
+      });
+
+      els.sessionCustomUa.addEventListener('change', () => {
+        void api.updateSession({ customUserAgent: els.sessionCustomUa.value });
+      });
+
+      els.btnClearSession.addEventListener('click', () => void api.clearProfileSession());
+
+      els.addProviderForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const res = await api.addProvider(els.newProviderName.value, els.newProviderUrl.value);
+        if (res && res.ok && res.provider) {
+          els.newProviderName.value = '';
+          els.newProviderUrl.value = '';
+          showToast(`Aggiunto ${res.provider.name}.`, 'success');
+          void navigateTo(res.provider.url, res.provider.id);
         } else {
-          showToast('Apri un file nell\'editor IDE prima di applicare');
+          showToast(res?.error || 'Impossibile aggiungere provider.', 'error');
+        }
+      });
+
+      els.btnRefreshBlocks.addEventListener('click', async () => {
+        const blocks = await api.refreshCodeBlocks();
+        renderExtractedBlocks(blocks);
+      });
+
+      // Subscriptions
+      api.onStatusChanged((st) => {
+        if (st && typeof st.isAlwaysOnTop === 'boolean') {
+          els.btnPin.classList.toggle('active', !!st.isAlwaysOnTop);
+        }
+      });
+      api.onActiveFileChanged((info) => {
+        if (info && info.activeFile) els.badgeActiveFile.textContent = info.activeFile;
+      });
+      api.onConfigUpdate((cfg) => renderConfig(cfg));
+      api.onClipboardUpdate(({ latest, history }) => renderClipboard(latest, history));
+      api.onCodeBlocksUpdate((blocks) => renderExtractedBlocks(blocks));
+      api.onToast((t) => showToast(t));
+      api.onShortcutTrigger(({ action }) => {
+        void api.injectPrompt({
+          action: action || 'send',
+          code: els.clipboardPreview.value,
+          userInstruction: els.userInstruction.value,
+          includeConsole: action === 'fix'
+        });
+      });
+
+      // Initial hydrate
+      api.getSnapshot().then((snapshot) => {
+        if (!snapshot) return;
+        els.sessionProfile.innerHTML = '';
+        for (const prof of snapshot.profiles || ['default', 'work', 'personal']) {
+          const opt = document.createElement('option');
+          opt.value = prof;
+          opt.textContent = prof;
+          els.sessionProfile.appendChild(opt);
+        }
+        if (snapshot.activeFile) els.badgeActiveFile.textContent = snapshot.activeFile;
+        if (snapshot.partition) currentPartition = snapshot.partition;
+        renderConfig(snapshot.config);
+        renderClipboard(snapshot.latestClipboard, snapshot.clipboardHistory);
+        renderExtractedBlocks(snapshot.extractedCodeBlocks);
+
+        const targetUrl = snapshot.config?.activeUrl || 'https://chatgpt.com/';
+        const currentSrc = webview.getAttribute('src');
+        const currentPart = webview.getAttribute('partition');
+        if (currentPart !== currentPartition || currentSrc !== targetUrl) {
+          mountWebview(currentPartition, targetUrl);
         }
       });
     }

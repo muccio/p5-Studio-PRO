@@ -7,6 +7,7 @@ import { OscBridge } from './oscBridge.js';
 import { FfmpegExporter, decodeAudioFileToFloat32, getAudioDurationSec } from './ffmpegExporter.js';
 import { PerformanceManager } from './performanceManager.js';
 import { SyphonSpoutManager } from './syphonSpoutManager.js';
+import { ChatbotAssistantManager } from './chatbotAssistantManager.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -14,6 +15,7 @@ const __dirname = path.dirname(__filename);
 // =========================================================================
 // A. Force Cross-Platform Pixel-Perfect Parity for 2D & WebGL (macOS & Windows)
 // =========================================================================
+app.commandLine.appendSwitch('disable-blink-features', 'AutomationControlled');
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('enable-zero-copy');
@@ -30,7 +32,7 @@ let mainWindow = null;
 let exportWindow = null;
 let liveWindow = null;
 let previewWindow = null;
-let chatbotWindow = null;
+let chatbotManager = new ChatbotAssistantManager({ getMainWindow: () => mainWindow });
 let projectManager = null;
 let oscBridge = null;
 let ffmpegExporter = null;
@@ -109,7 +111,7 @@ function compareSemver(a, b) {
 }
 
 async function checkForGitHubUpdates() {
-  const currentVersion = app.getVersion() || '1.7.1';
+  const currentVersion = app.getVersion() || '1.8.0';
   const repoUrl = 'https://github.com/muccio/p5-Studio-PRO';
   const apiUrl = 'https://api.github.com/repos/muccio/p5-Studio-PRO/releases/latest';
 
@@ -340,7 +342,7 @@ async function createMainWindow() {
     if (syphonSpoutManager) syphonSpoutManager.stop(false);
     if (liveWindow && !liveWindow.isDestroyed()) liveWindow.close();
     if (previewWindow && !previewWindow.isDestroyed()) previewWindow.close();
-    if (chatbotWindow && !chatbotWindow.isDestroyed()) chatbotWindow.close();
+    chatbotManager.close();
   });
 }
 
@@ -678,131 +680,30 @@ function notifyPreviewStatus() {
 }
 
 // =========================================================================
-// Floating AI Chatbot Browser Window (Always On Top + Code Bridge)
+// Floating AI Chatbot Browser Window (Evolved Assistant + Code Bridge)
 // =========================================================================
 function getChatbotWindowStatus() {
-  const isOpen = !!chatbotWindow && !chatbotWindow.isDestroyed();
-  return {
-    isOpen,
-    isAlwaysOnTop: isOpen ? chatbotWindow.isAlwaysOnTop() : false
-  };
-}
-
-function notifyChatbotStatus() {
-  const status = getChatbotWindowStatus();
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('chatbot:statusChanged', status);
-  }
-  if (chatbotWindow && !chatbotWindow.isDestroyed()) {
-    chatbotWindow.webContents.send('chatbot:statusChanged', status);
-  }
+  return chatbotManager.getStatus();
 }
 
 async function openChatbotWindow(options = {}) {
-  if (chatbotWindow && !chatbotWindow.isDestroyed()) {
-    if (typeof options.alwaysOnTop === 'boolean') {
-      if (process.platform === 'darwin') {
-        chatbotWindow.setAlwaysOnTop(options.alwaysOnTop, 'floating');
-      } else {
-        chatbotWindow.setAlwaysOnTop(options.alwaysOnTop);
-      }
-    }
-    chatbotWindow.show();
-    chatbotWindow.focus();
-    notifyChatbotStatus();
-    return getChatbotWindowStatus();
-  }
-
-  const initialTop = options.alwaysOnTop !== undefined ? !!options.alwaysOnTop : true;
-  let winX;
-  let winY;
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    const b = mainWindow.getBounds();
-    winX = b.x + Math.max(40, b.width - 540);
-    winY = b.y + 60;
-  }
-
-  chatbotWindow = new BrowserWindow({
-    title: 'p5-Studio-PRO - AI Chatbot Browser',
-    width: 520,
-    height: 780,
-    minWidth: 380,
-    minHeight: 460,
-    x: winX,
-    y: winY,
-    alwaysOnTop: initialTop,
-    backgroundColor: '#0d0f14',
-    autoHideMenuBar: true,
-    show: false,
-    webPreferences: {
-      preload: path.join(__dirname, '../preload/chatbotPreload.cjs'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      webviewTag: true,
-      sandbox: false
-    }
-  });
-
-  if (process.platform === 'darwin' && initialTop) {
-    chatbotWindow.setAlwaysOnTop(true, 'floating');
-  }
-
-  // Configure persistent chatbot session with clean Chrome User-Agent
-  const chatSession = session.fromPartition('persist:chatbot');
-  const cleanUA = app.userAgentFallback
-    .replace(/\s*Electron\/[^\s]+/g, '')
-    .replace(/\s*p5-studio-pro\/[^\s]+/gi, '');
-  chatSession.setUserAgent(cleanUA);
-
-  const browserHtmlPath = path.join(__dirname, 'chatbotBrowser.html');
-  await chatbotWindow.loadFile(browserHtmlPath);
-  chatbotWindow.show();
-
-  chatbotWindow.on('always-on-top-changed', () => notifyChatbotStatus());
-  chatbotWindow.on('closed', () => {
-    chatbotWindow = null;
-    notifyChatbotStatus();
-  });
-
-  notifyChatbotStatus();
-  return getChatbotWindowStatus();
+  return chatbotManager.open(options);
 }
 
 function closeChatbotWindow() {
-  if (chatbotWindow && !chatbotWindow.isDestroyed()) {
-    chatbotWindow.close();
-    chatbotWindow = null;
-    notifyChatbotStatus();
-  }
-  return getChatbotWindowStatus();
+  return chatbotManager.close();
 }
 
 function toggleChatbotWindow(options = {}) {
-  if (chatbotWindow && !chatbotWindow.isDestroyed()) {
-    return closeChatbotWindow();
-  }
-  return openChatbotWindow(options);
+  return chatbotManager.toggle(options);
 }
 
 function setChatbotAlwaysOnTop(flag) {
-  if (chatbotWindow && !chatbotWindow.isDestroyed()) {
-    const next = !!flag;
-    if (process.platform === 'darwin') {
-      chatbotWindow.setAlwaysOnTop(next, 'floating');
-    } else {
-      chatbotWindow.setAlwaysOnTop(next);
-    }
-    notifyChatbotStatus();
-    return chatbotWindow.isAlwaysOnTop();
-  }
-  return false;
+  return chatbotManager.applyAlwaysOnTop(flag);
 }
 
 function toggleChatbotAlwaysOnTop() {
-  if (chatbotWindow && !chatbotWindow.isDestroyed()) {
-    return setChatbotAlwaysOnTop(!chatbotWindow.isAlwaysOnTop());
-  }
-  return false;
+  return chatbotManager.toggleAlwaysOnTop();
 }
 
 /**
@@ -912,7 +813,7 @@ function setupIPC() {
 
   // --- System Version & GitHub Release Update Checker IPC ---
   ipcMain.handle('system:getAppVersion', () => {
-    return app.getVersion() || '1.7.1';
+    return app.getVersion() || '1.8.0';
   });
   ipcMain.handle('system:checkForUpdates', async () => {
     return await checkForGitHubUpdates();
@@ -1284,30 +1185,11 @@ function setupIPC() {
   ipcMain.handle('chatbot:setAlwaysOnTop', (event, flag) => setChatbotAlwaysOnTop(flag));
   ipcMain.handle('chatbot:toggleAlwaysOnTop', () => toggleChatbotAlwaysOnTop());
   ipcMain.handle('chatbot:notifyActiveFile', (event, activeFile) => {
-    if (chatbotWindow && !chatbotWindow.isDestroyed()) {
-      chatbotWindow.webContents.send('chatbot:activeFileChanged', { activeFile });
-    }
+    chatbotManager.notifyActiveFile(activeFile);
   });
-  ipcMain.handle('chatbot:getActiveCode', async () => {
-    if (!mainWindow || mainWindow.isDestroyed()) return null;
-    try {
-      return await mainWindow.webContents.executeJavaScript(
-        'window.__ideGetChatbotContext ? window.__ideGetChatbotContext() : null'
-      );
-    } catch (e) {
-      return null;
-    }
-  });
-  ipcMain.handle('chatbot:applyCode', async (event, { code, mode } = {}) => {
-    if (!mainWindow || mainWindow.isDestroyed()) return { success: false };
-    try {
-      return await mainWindow.webContents.executeJavaScript(
-        `window.__ideApplyChatbotCode ? window.__ideApplyChatbotCode(${JSON.stringify(code || '')}, ${JSON.stringify(mode || 'replace')}) : { success: false }`
-      );
-    } catch (e) {
-      return { success: false, error: e.message };
-    }
-  });
+  ipcMain.handle('chatbot:getActiveCode', () => chatbotManager.getActiveCode());
+  ipcMain.handle('chatbot:applyCode', (event, payload) => chatbotManager.applyCode(payload));
+  chatbotManager.registerIPC(ipcMain, { skipCore: true });
 
   // --- Isolated Live Performance Recording & Hook Replay IPC ---
   ipcMain.handle('performance:start', (event, opts) => {
@@ -1590,27 +1472,8 @@ app.whenReady().then(async () => {
   });
 
   setupIPC();
+  chatbotManager.attachWebContentsListener(app);
   await createMainWindow();
-
-  app.on('web-contents-created', (event, contents) => {
-    if (contents.getType() === 'webview') {
-      contents.setWindowOpenHandler(({ url }) => {
-        if (url && (url.startsWith('https://') || url.startsWith('http://'))) {
-          return {
-            action: 'allow',
-            overrideBrowserWindowOptions: {
-              width: 500,
-              height: 680,
-              webPreferences: {
-                partition: 'persist:chatbot'
-              }
-            }
-          };
-        }
-        return { action: 'deny' };
-      });
-    }
-  });
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -1632,5 +1495,5 @@ app.on('before-quit', () => {
   if (ffmpegExporter) ffmpegExporter.cancelExport();
   if (liveWindow && !liveWindow.isDestroyed()) liveWindow.destroy();
   if (previewWindow && !previewWindow.isDestroyed()) previewWindow.destroy();
-  if (chatbotWindow && !chatbotWindow.isDestroyed()) chatbotWindow.destroy();
+  chatbotManager.dispose();
 });

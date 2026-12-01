@@ -1,6 +1,6 @@
 {
   "name": "p5-studio-pro",
-  "version": "1.7.1",
+  "version": "1.8.0",
   "description": "Production-ready cross-platform desktop IDE for p5.js and GLSL Shaders with Dual Audio Engine and OSC Bridge",
   "main": "src/main/index.js",
   "type": "module",
@@ -21,6 +21,7 @@
   "build": {
     "appId": "com.p5studio.pro",
     "productName": "p5-Studio-PRO",
+    "afterPack": "scripts/afterPack.cjs",
     "directories": {
       "output": "release"
     },
@@ -58,7 +59,8 @@
         }
       ],
       "identity": null,
-      "hardenedRuntime": false
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false
     },
     "win": {
       "target": [

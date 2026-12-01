@@ -9,7 +9,7 @@
 
 [![Release](https://img.shields.io/github/v/release/muccio/p5-Studio-PRO?style=for-the-badge&color=00e5ff)](https://github.com/muccio/p5-Studio-PRO/releases/latest)
 [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows-7928ca?style=for-the-badge)](https://github.com/muccio/p5-Studio-PRO/releases)
-[![Tests](https://img.shields.io/badge/Tests-15%2F15%20Passing-00f59b?style=for-the-badge)](test/verify.js)
+[![Tests](https://img.shields.io/badge/Tests-27%2F27%20Passing-00f59b?style=for-the-badge)](p5-studio-pro/test/verify.js)
 [![License](https://img.shields.io/badge/License-MIT-ff0055?style=for-the-badge)](LICENSE)
 
 </div>
@@ -65,35 +65,35 @@
 Puoi scaricare l'ultima versione precompilata direttamente dalla sezione [GitHub Releases](https://github.com/muccio/p5-Studio-PRO/releases/latest).
 
 ### macOS (Apple Silicon & Intel)
-- **Apple Silicon (M1/M2/M3/M4):** scarica `p5-Studio-PRO-1.2.2-arm64.dmg`.
-- **Apple Intel (x86_64):** scarica `p5-Studio-PRO-1.2.2-x64.dmg`.
+- **Apple Silicon (M1/M2/M3/M4):** scarica `p5-Studio-PRO-1.8.0-arm64.dmg`.
+- **Apple Intel (x86_64):** scarica `p5-Studio-PRO-1.8.0.dmg`.
 
 Apri il file `.dmg` scaricato e trascina l'icona di **p5-Studio-PRO** nella cartella **Applicazioni**.
 
-#### 🛡️ Risoluzione Avviso Gatekeeper su Mac
-Se al primo avvio macOS mostra il messaggio:
-> *"Apple non è in grado di verificare che p5-Studio-PRO.app non contenga malware..."*
+#### 🛡️ Risoluzione Avviso Gatekeeper su Mac ("è danneggiato e non può essere aperto")
+Se dopo il download da GitHub macOS mostra uno dei seguenti messaggi:
+> *"p5-Studio-PRO.app è danneggiato e non può essere aperto. Dovresti spostarlo nel Cestino."*  
+> oppure *"Apple non è in grado di verificare che p5-Studio-PRO.app non contenga malware..."*
 
-Questo avviso è normale per i progetti open-source non distribuiti tramite Mac App Store. Puoi aprirlo facilmente con **uno dei due metodi**:
+Questo avviene sulle app open-source non notarizzate su macOS Apple Silicon a causa dell'attributo di quarantena (`com.apple.quarantine`) applicato dal browser al file scaricato. Puoi sbloccarla in **1 secondo**:
 
-1. **Metodo dal Finder (Consigliato):**
-   - Apri la cartella **Applicazioni**.
-   - Fai **clic destro** (oppure tieni premuto <kbd>Control</kbd> e clicca con il tasto sinistro) sull'icona di **p5-Studio-PRO**.
-   - Seleziona **Apri** dal menu a tendina.
-   - Nella finestra di avviso comparirà il pulsante **"Apri"**: cliccalo. Dal prossimo avvio, l'app si aprirà con un normale doppio clic!
-   - *(Su macOS Ventura, Sonoma e Sequoia puoi anche andare in: Impostazioni di Sistema → Privacy e Sicurezza → scorri su Sicurezza → clicca su "Apri comunque").*
-
-2. **Metodo da Terminale (Immediato):**
-   Apri il Terminale ed esegui il seguente comando per rimuovere il blocco di quarantena:
+1. **Metodo da Terminale (Consigliato):**
+   Apri il Terminale ed esegui:
    ```bash
    xattr -cr /Applications/p5-Studio-PRO.app
    ```
+   *(Se hai già provato ad aprirla, ricopiala prima dal DMG in Applicazioni oppure lancia semplicemente lo script [`macos-sblocca-app.command`](./macos-sblocca-app.command) incluso nella release).*
+
+2. **Metodo Impostazioni di Sistema (macOS Sequoia / Sonoma / Ventura):**
+   - Vai in **Impostazioni di Sistema → Privacy e Sicurezza**.
+   - Scorri fino alla sezione **Sicurezza** e clicca su **"Apri comunque"**.
+   - *(Su versioni precedenti: Clic destro / Control+clic su `p5-Studio-PRO.app` in Applicazioni → **Apri**).*
 
 ---
 
 ### Windows (Installer & Portable)
-- **Installer Windows (.exe):** scarica `p5-Studio-PRO Setup 1.2.2.exe`. Esegui l'installer guidato con installazione automatica e icona sul desktop.
-- **Versione Portable (.exe):** scarica `p5-Studio-PRO 1.2.2.exe`. Non richiede installazione, puoi eseguirlo direttamente anche da chiavetta USB.
+- **Installer Windows (.exe):** scarica `p5-Studio-PRO Setup 1.8.0.exe`. Esegui l'installer guidato con installazione automatica e icona sul desktop.
+- **Versione Portable (.exe):** scarica `p5-Studio-PRO 1.8.0.exe`. Non richiede installazione, puoi eseguirlo direttamente anche da chiavetta USB.
 
 ---
 
