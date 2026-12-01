@@ -1,7 +1,10 @@
 import fs from 'fs';
 import path from 'path';
 import { createRequire } from 'module';
+import { fileURLToPath } from 'url';
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 const require = createRequire(import.meta.url);
 
 function getElectron() {
@@ -260,14 +263,14 @@ export function cleanChromiumUserAgent(rawUa = '') {
     .trim();
 }
 
-export function resolveUserAgent(mode = 'auto', customUa = '') {
+export function resolveUserAgent(mode = 'auto', customUa = '', electronMod = null) {
   if (mode === 'chrome-mac') return CHROME_USER_AGENTS.mac;
   if (mode === 'chrome-win') return CHROME_USER_AGENTS.win;
   if (mode === 'firefox-mac') return FIREFOX_USER_AGENTS.mac;
   if (mode === 'firefox-win') return FIREFOX_USER_AGENTS.win;
   if (mode === 'custom' && String(customUa || '').trim()) return String(customUa).trim();
 
-  const electron = getElectron();
+  const electron = electronMod || getElectron();
   const fallback = electron ? cleanChromiumUserAgent(electron.app?.userAgentFallback || '') : '';
   if (fallback.includes('Chrome/')) return fallback;
 
@@ -330,7 +333,8 @@ export class ClipboardTracker {
 }
 
 export class ClipboardWatcher {
-  constructor() {
+  constructor(electronMod = null) {
+    this.electron = electronMod;
     this.tracker = new ClipboardTracker(15);
     this.timer = null;
     this.enabled = true;
@@ -373,7 +377,7 @@ export class ClipboardWatcher {
   }
 
   pollOnce() {
-    const electron = getElectron();
+    const electron = this.electron || getElectron();
     if (!electron || !electron.clipboard) return null;
     try {
       const currentText = electron.clipboard.readText();
@@ -393,7 +397,7 @@ export class ClipboardWatcher {
   writeOutputToClipboard(text) {
     const str = String(text || '');
     this.tracker.markSelfWrite(str);
-    const electron = getElectron();
+    const electron = this.electron || getElectron();
     if (electron && electron.clipboard) {
       electron.clipboard.writeText(str);
     }
@@ -546,11 +550,11 @@ function cloneDefaults() {
 }
 
 export class ChatbotConfigStore {
-  constructor(filePath = null) {
+  constructor(filePath = null, electronMod = null) {
     if (filePath) {
       this.filePath = filePath;
     } else {
-      const electron = getElectron();
+      const electron = electronMod || getElectron();
       const baseDir = electron && electron.app ? electron.app.getPath('userData') : process.cwd();
       this.filePath = path.join(baseDir, 'chatbot-assistant-config.json');
     }
@@ -934,10 +938,11 @@ export async function extractCodeBlocksFromChatbot(webContents) {
 const CODE_POLL_INTERVAL_MS = 2500;
 
 export class ChatbotAssistantManager {
-  constructor({ getMainWindow }) {
+  constructor({ getMainWindow, electron = null } = {}) {
     this.getMainWindow = getMainWindow;
-    this.store = new ChatbotConfigStore();
-    this.clipboardWatcher = new ClipboardWatcher();
+    this.electron = electron;
+    this.store = new ChatbotConfigStore(null, electron);
+    this.clipboardWatcher = new ClipboardWatcher(electron);
     this.chatbotWindow = null;
     this.activeWebviewContents = null;
     this.configuredSessions = new WeakSet();
@@ -974,11 +979,11 @@ export class ChatbotAssistantManager {
     this.configuredSessions.add(ses);
 
     const cfg = this.store.getConfig();
-    ses.setUserAgent(resolveUserAgent(cfg.session.userAgentMode, cfg.session.customUserAgent));
+    ses.setUserAgent(resolveUserAgent(cfg.session.userAgentMode, cfg.session.customUserAgent, this.electron));
 
     ses.webRequest.onBeforeSendHeaders((details, callback) => {
       const { userAgentMode, customUserAgent } = this.store.getConfig().session;
-      const ua = resolveUserAgent(userAgentMode, customUserAgent);
+      const ua = resolveUserAgent(userAgentMode, customUserAgent, this.electron);
       const headers = { ...details.requestHeaders };
       headers['User-Agent'] = ua;
 
@@ -1000,12 +1005,12 @@ export class ChatbotAssistantManager {
   }
 
   applySessionPreferencesToWebview() {
-    const electron = getElectron();
+    const electron = this.electron || getElectron();
     if (!electron) return;
     const cfg = this.store.getConfig();
     const partition = getPartitionForProfile(cfg.session.profileId);
     const ses = electron.session.fromPartition(partition);
-    const ua = resolveUserAgent(cfg.session.userAgentMode, cfg.session.customUserAgent);
+    const ua = resolveUserAgent(cfg.session.userAgentMode, cfg.session.customUserAgent, electron);
     ses.setUserAgent(ua);
     this.ensureSessionConfigured(ses);
 
@@ -1047,7 +1052,7 @@ export class ChatbotAssistantManager {
     if (this._attachedWebContentsHook || !app) return;
     this._attachedWebContentsHook = true;
 
-    const electron = getElectron();
+    const electron = this.electron || getElectron();
     app.on('web-contents-created', (event, contents) => {
       if (contents.getType() !== 'webview') return;
 
@@ -1063,7 +1068,7 @@ export class ChatbotAssistantManager {
       const cfg = this.store.getConfig();
       const ses = electron.session.fromPartition(getPartitionForProfile(cfg.session.profileId));
       this.ensureSessionConfigured(ses);
-      contents.setUserAgent(resolveUserAgent(cfg.session.userAgentMode, cfg.session.customUserAgent));
+      contents.setUserAgent(resolveUserAgent(cfg.session.userAgentMode, cfg.session.customUserAgent, electron));
 
       contents.setWindowOpenHandler(({ url }) => {
         if (!isAllowedNavigationUrl(url)) {
@@ -1089,7 +1094,7 @@ export class ChatbotAssistantManager {
 
       contents.on('did-create-window', (childWindow) => {
         const cur = this.store.getConfig();
-        childWindow.webContents.setUserAgent(resolveUserAgent(cur.session.userAgentMode, cur.session.customUserAgent));
+        childWindow.webContents.setUserAgent(resolveUserAgent(cur.session.userAgentMode, cur.session.customUserAgent, electron));
         if (cur.window.alwaysOnTop) {
           if (process.platform === 'darwin') {
             childWindow.setAlwaysOnTop(true, 'floating');
@@ -1258,7 +1263,7 @@ export class ChatbotAssistantManager {
   }
 
   async open(options = {}) {
-    const electron = getElectron();
+    const electron = this.electron || getElectron();
     if (!electron) return this.getStatus();
     const { BrowserWindow, app, session } = electron;
 
@@ -1496,11 +1501,13 @@ export class ChatbotAssistantManager {
       };
     });
 
-    ipcMain.handle('chatbot:setTarget', (_e, { url, providerId } = {}) => {
+    ipcMain.handle('chatbot:setTarget', (_e, { url, providerId, silent } = {}) => {
       const normalized = normalizeChatbotUrl(url);
       if (!normalized) return { ok: false, error: 'URL non valido. Inserisci un indirizzo http(s) valido.' };
       const config = this.store.setActiveTarget(normalized, providerId);
-      this.sendToChatbotUI('chatbot:configUpdated', config);
+      if (!silent) {
+        this.sendToChatbotUI('chatbot:configUpdated', config);
+      }
       return { ok: true, url: normalized, config };
     });
 
@@ -1571,7 +1578,7 @@ export class ChatbotAssistantManager {
     });
 
     ipcMain.handle('chatbot:clearProfileSession', async () => {
-      const electron = getElectron();
+      const electron = this.electron || getElectron();
       if (!electron) return { ok: false };
       const partition = getPartitionForProfile(this.store.getConfig().session.profileId);
       const ses = electron.session.fromPartition(partition);

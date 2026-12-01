@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, dialog, screen, shell, session, systemPreferences } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, screen, shell, session, systemPreferences, clipboard } from 'electron';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
@@ -32,7 +32,17 @@ let mainWindow = null;
 let exportWindow = null;
 let liveWindow = null;
 let previewWindow = null;
-let chatbotManager = new ChatbotAssistantManager({ getMainWindow: () => mainWindow });
+let chatbotManager = null;
+
+function getChatbotManager() {
+  if (!chatbotManager) {
+    chatbotManager = new ChatbotAssistantManager({
+      getMainWindow: () => mainWindow,
+      electron: { app, BrowserWindow, session, clipboard }
+    });
+  }
+  return chatbotManager;
+}
 let projectManager = null;
 let oscBridge = null;
 let ffmpegExporter = null;
@@ -111,7 +121,7 @@ function compareSemver(a, b) {
 }
 
 async function checkForGitHubUpdates() {
-  const currentVersion = app.getVersion() || '1.8.0';
+  const currentVersion = app.getVersion() || '1.8.1';
   const repoUrl = 'https://github.com/muccio/p5-Studio-PRO';
   const apiUrl = 'https://api.github.com/repos/muccio/p5-Studio-PRO/releases/latest';
 
@@ -342,7 +352,7 @@ async function createMainWindow() {
     if (syphonSpoutManager) syphonSpoutManager.stop(false);
     if (liveWindow && !liveWindow.isDestroyed()) liveWindow.close();
     if (previewWindow && !previewWindow.isDestroyed()) previewWindow.close();
-    chatbotManager.close();
+    if (chatbotManager) chatbotManager.close();
   });
 }
 
@@ -683,27 +693,27 @@ function notifyPreviewStatus() {
 // Floating AI Chatbot Browser Window (Evolved Assistant + Code Bridge)
 // =========================================================================
 function getChatbotWindowStatus() {
-  return chatbotManager.getStatus();
+  return getChatbotManager().getStatus();
 }
 
 async function openChatbotWindow(options = {}) {
-  return chatbotManager.open(options);
+  return getChatbotManager().open(options);
 }
 
 function closeChatbotWindow() {
-  return chatbotManager.close();
+  return getChatbotManager().close();
 }
 
 function toggleChatbotWindow(options = {}) {
-  return chatbotManager.toggle(options);
+  return getChatbotManager().toggle(options);
 }
 
 function setChatbotAlwaysOnTop(flag) {
-  return chatbotManager.applyAlwaysOnTop(flag);
+  return getChatbotManager().applyAlwaysOnTop(flag);
 }
 
 function toggleChatbotAlwaysOnTop() {
-  return chatbotManager.toggleAlwaysOnTop();
+  return getChatbotManager().toggleAlwaysOnTop();
 }
 
 /**
@@ -813,7 +823,7 @@ function setupIPC() {
 
   // --- System Version & GitHub Release Update Checker IPC ---
   ipcMain.handle('system:getAppVersion', () => {
-    return app.getVersion() || '1.8.0';
+    return app.getVersion() || '1.8.1';
   });
   ipcMain.handle('system:checkForUpdates', async () => {
     return await checkForGitHubUpdates();
@@ -1185,11 +1195,11 @@ function setupIPC() {
   ipcMain.handle('chatbot:setAlwaysOnTop', (event, flag) => setChatbotAlwaysOnTop(flag));
   ipcMain.handle('chatbot:toggleAlwaysOnTop', () => toggleChatbotAlwaysOnTop());
   ipcMain.handle('chatbot:notifyActiveFile', (event, activeFile) => {
-    chatbotManager.notifyActiveFile(activeFile);
+    getChatbotManager().notifyActiveFile(activeFile);
   });
-  ipcMain.handle('chatbot:getActiveCode', () => chatbotManager.getActiveCode());
-  ipcMain.handle('chatbot:applyCode', (event, payload) => chatbotManager.applyCode(payload));
-  chatbotManager.registerIPC(ipcMain, { skipCore: true });
+  ipcMain.handle('chatbot:getActiveCode', () => getChatbotManager().getActiveCode());
+  ipcMain.handle('chatbot:applyCode', (event, payload) => getChatbotManager().applyCode(payload));
+  getChatbotManager().registerIPC(ipcMain, { skipCore: true });
 
   // --- Isolated Live Performance Recording & Hook Replay IPC ---
   ipcMain.handle('performance:start', (event, opts) => {
@@ -1472,7 +1482,7 @@ app.whenReady().then(async () => {
   });
 
   setupIPC();
-  chatbotManager.attachWebContentsListener(app);
+  getChatbotManager().attachWebContentsListener(app);
   await createMainWindow();
 
   app.on('activate', () => {
@@ -1495,5 +1505,5 @@ app.on('before-quit', () => {
   if (ffmpegExporter) ffmpegExporter.cancelExport();
   if (liveWindow && !liveWindow.isDestroyed()) liveWindow.destroy();
   if (previewWindow && !previewWindow.isDestroyed()) previewWindow.destroy();
-  chatbotManager.dispose();
+  if (chatbotManager) chatbotManager.dispose();
 });

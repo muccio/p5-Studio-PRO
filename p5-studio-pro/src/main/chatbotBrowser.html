@@ -798,7 +798,7 @@
           if (current) {
             els.urlInput.value = current;
             els.statusUrl.textContent = current;
-            if (api) api.setTarget(current);
+            if (api) api.setTarget(current, undefined, true);
           }
           updateNavButtons();
         } catch (_) {}
@@ -808,7 +808,7 @@
           els.urlInput.value = e.url;
           els.statusUrl.textContent = e.url;
           syncProviderSelection(e.url);
-          if (api) api.setTarget(e.url);
+          if (api) api.setTarget(e.url, undefined, true);
         }
         updateNavButtons();
       });
@@ -816,7 +816,7 @@
         if (e.url) {
           els.urlInput.value = e.url;
           els.statusUrl.textContent = e.url;
-          if (api) api.setTarget(e.url);
+          if (api) api.setTarget(e.url, undefined, true);
         }
         updateNavButtons();
       });

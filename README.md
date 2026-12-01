@@ -65,8 +65,8 @@
 Puoi scaricare l'ultima versione precompilata direttamente dalla sezione [GitHub Releases](https://github.com/muccio/p5-Studio-PRO/releases/latest).
 
 ### macOS (Apple Silicon & Intel)
-- **Apple Silicon (M1/M2/M3/M4):** scarica `p5-Studio-PRO-1.8.0-arm64.dmg`.
-- **Apple Intel (x86_64):** scarica `p5-Studio-PRO-1.8.0.dmg`.
+- **Apple Silicon (M1/M2/M3/M4):** scarica `p5-Studio-PRO-1.8.1-arm64.dmg`.
+- **Apple Intel (x86_64):** scarica `p5-Studio-PRO-1.8.1.dmg`.
 
 Apri il file `.dmg` scaricato e trascina l'icona di **p5-Studio-PRO** nella cartella **Applicazioni**.
 
@@ -92,8 +92,8 @@ Questo avviene sulle app open-source non notarizzate su macOS Apple Silicon a ca
 ---
 
 ### Windows (Installer & Portable)
-- **Installer Windows (.exe):** scarica `p5-Studio-PRO Setup 1.8.0.exe`. Esegui l'installer guidato con installazione automatica e icona sul desktop.
-- **Versione Portable (.exe):** scarica `p5-Studio-PRO 1.8.0.exe`. Non richiede installazione, puoi eseguirlo direttamente anche da chiavetta USB.
+- **Installer Windows (.exe):** scarica `p5-Studio-PRO Setup 1.8.1.exe`. Esegui l'installer guidato con installazione automatica e icona sul desktop.
+- **Versione Portable (.exe):** scarica `p5-Studio-PRO 1.8.1.exe`. Non richiede installazione, puoi eseguirlo direttamente anche da chiavetta USB.
 
 ---
 

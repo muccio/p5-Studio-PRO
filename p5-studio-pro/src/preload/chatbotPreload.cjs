@@ -21,7 +21,7 @@ contextBridge.exposeInMainWorld('chatbotAPI', {
 
   // Evolved Assistant Capabilities (ported from _ASSISTENTE_CHATBOT_LOCALE)
   getSnapshot: () => ipcRenderer.invoke('chatbot:getSnapshot'),
-  setTarget: (url, providerId) => ipcRenderer.invoke('chatbot:setTarget', { url, providerId }),
+  setTarget: (url, providerId, silent = false) => ipcRenderer.invoke('chatbot:setTarget', { url, providerId, silent }),
   addProvider: (name, url) => ipcRenderer.invoke('chatbot:addProvider', { name, url }),
   removeProvider: (id) => ipcRenderer.invoke('chatbot:removeProvider', id),
 
