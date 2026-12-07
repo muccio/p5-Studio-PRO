@@ -1178,6 +1178,25 @@ test('27. Verify Evolved AI Chatbot Assistant, Default System Prompt & macOS Sig
 });
 
 // ----------------------------------------------------
+// 28. Test Webcam / Camera Hardware Permission Support (macOS TCC, Session & Iframe)
+// ----------------------------------------------------
+test('28. Verify Webcam / Camera Hardware Permission Support (macOS TCC, Session & Iframe)', () => {
+  const pkgJson = JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf-8'));
+  assert.ok(pkgJson.build.mac.extendInfo.NSCameraUsageDescription, 'package.json must declare NSCameraUsageDescription for macOS TCC');
+
+  const htmlSrc = fs.readFileSync(path.join(projectRoot, 'src/renderer/index.html'), 'utf-8');
+  assert.ok(htmlSrc.includes('allow="autoplay; camera; microphone; fullscreen"'), 'preview-frame iframe must allow camera permission');
+
+  const mainIndexSrc = fs.readFileSync(path.join(projectRoot, 'src/main/index.js'), 'utf-8');
+  assert.ok(mainIndexSrc.includes('system:requestCameraAccess'), 'main/index.js must implement system:requestCameraAccess');
+  assert.ok(mainIndexSrc.includes("askForMediaAccess('camera')"), 'main/index.js must request macOS camera access');
+  assert.ok(mainIndexSrc.includes("permission === 'camera'"), 'main/index.js must allow camera permission in session handlers');
+
+  const idePreloadCjs = fs.readFileSync(path.join(projectRoot, 'src/preload/idePreload.cjs'), 'utf-8');
+  assert.ok(idePreloadCjs.includes('requestCameraAccess'), 'idePreload.cjs must expose system.requestCameraAccess');
+});
+
+// ----------------------------------------------------
 // Summary
 // ----------------------------------------------------
 setTimeout(() => {

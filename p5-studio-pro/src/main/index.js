@@ -121,7 +121,7 @@ function compareSemver(a, b) {
 }
 
 async function checkForGitHubUpdates() {
-  const currentVersion = app.getVersion() || '1.8.1';
+  const currentVersion = app.getVersion() || '1.8.2';
   const repoUrl = 'https://github.com/muccio/p5-Studio-PRO';
   const apiUrl = 'https://api.github.com/repos/muccio/p5-Studio-PRO/releases/latest';
 
@@ -823,7 +823,7 @@ function setupIPC() {
 
   // --- System Version & GitHub Release Update Checker IPC ---
   ipcMain.handle('system:getAppVersion', () => {
-    return app.getVersion() || '1.8.1';
+    return app.getVersion() || '1.8.2';
   });
   ipcMain.handle('system:checkForUpdates', async () => {
     return await checkForGitHubUpdates();
@@ -895,6 +895,21 @@ function setupIPC() {
         return await systemPreferences.askForMediaAccess('microphone');
       } catch (e) {
         console.warn('[macOS] Microphone permission request error:', e);
+        return false;
+      }
+    }
+    return true;
+  });
+
+  // --- System Camera Permission IPC ---
+  ipcMain.handle('system:requestCameraAccess', async () => {
+    if (process.platform === 'darwin') {
+      try {
+        const status = systemPreferences.getMediaAccessStatus('camera');
+        if (status === 'granted') return true;
+        return await systemPreferences.askForMediaAccess('camera');
+      } catch (e) {
+        console.warn('[macOS] Camera permission request error:', e);
         return false;
       }
     }
@@ -1377,9 +1392,23 @@ async function startDeterministicExport(options) {
 // App Lifecycle
 // =========================================================================
 app.whenReady().then(async () => {
-  // Setup Electron session permissions for live audio/microphone capture
-  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
-    if (permission === 'media' || permission === 'microphone') {
+  // Setup Electron session permissions for live audio/microphone and webcam capture
+  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    const wantsCamera = permission === 'camera' || (permission === 'media' && Array.isArray(details?.mediaTypes) && details.mediaTypes.includes('video'));
+    if (wantsCamera && process.platform === 'darwin') {
+      try {
+        const camStatus = systemPreferences.getMediaAccessStatus('camera');
+        if (camStatus === 'not-determined') {
+          systemPreferences.askForMediaAccess('camera')
+            .then((granted) => callback(Boolean(granted)))
+            .catch(() => callback(false));
+          return;
+        }
+      } catch (_) {}
+      callback(true);
+      return;
+    }
+    if (permission === 'media' || permission === 'microphone' || permission === 'camera') {
       callback(true);
     } else {
       callback(true);
@@ -1387,14 +1416,30 @@ app.whenReady().then(async () => {
   });
 
   session.defaultSession.setPermissionCheckHandler((webContents, permission) => {
-    if (permission === 'media' || permission === 'microphone') {
+    if (permission === 'media' || permission === 'microphone' || permission === 'camera') {
       return true;
     }
     return true;
   });
 
-  // Check and request macOS system microphone permission
+  // Check and request macOS system microphone & camera permissions
   if (process.platform === 'darwin') {
+    const ensureCameraAccess = () => {
+      try {
+        const camStatus = systemPreferences.getMediaAccessStatus('camera');
+        console.log('[macOS] Camera access status at launch:', camStatus);
+        if (camStatus === 'not-determined') {
+          systemPreferences.askForMediaAccess('camera').then((granted) => {
+            console.log('[macOS] Camera askForMediaAccess result:', granted);
+          }).catch(err => {
+            console.warn('[macOS] Camera askForMediaAccess error:', err);
+          });
+        }
+      } catch (e) {
+        console.warn('[macOS] Camera systemPreferences check failed:', e);
+      }
+    };
+
     try {
       const micStatus = systemPreferences.getMediaAccessStatus('microphone');
       console.log('[macOS] Microphone access status at launch:', micStatus);
@@ -1403,10 +1448,13 @@ app.whenReady().then(async () => {
           console.log('[macOS] askForMediaAccess result:', granted);
         }).catch(err => {
           console.warn('[macOS] askForMediaAccess error:', err);
-        });
+        }).finally(ensureCameraAccess);
+      } else {
+        ensureCameraAccess();
       }
     } catch (e) {
       console.warn('[macOS] systemPreferences check failed:', e);
+      ensureCameraAccess();
     }
   }
 

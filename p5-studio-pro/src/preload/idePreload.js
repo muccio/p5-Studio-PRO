@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   system: {
     openExternal: (url) => ipcRenderer.invoke('system:openExternal', url),
     requestMicrophoneAccess: () => ipcRenderer.invoke('system:requestMicrophoneAccess'),
+    requestCameraAccess: () => ipcRenderer.invoke('system:requestCameraAccess'),
     getAppVersion: () => ipcRenderer.invoke('system:getAppVersion'),
     checkForUpdates: () => ipcRenderer.invoke('system:checkForUpdates')
   },

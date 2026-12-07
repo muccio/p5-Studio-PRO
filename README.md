@@ -9,7 +9,7 @@
 
 [![Release](https://img.shields.io/github/v/release/muccio/p5-Studio-PRO?style=for-the-badge&color=00e5ff)](https://github.com/muccio/p5-Studio-PRO/releases/latest)
 [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows-7928ca?style=for-the-badge)](https://github.com/muccio/p5-Studio-PRO/releases)
-[![Tests](https://img.shields.io/badge/Tests-27%2F27%20Passing-00f59b?style=for-the-badge)](p5-studio-pro/test/verify.js)
+[![Tests](https://img.shields.io/badge/Tests-28%2F28%20Passing-00f59b?style=for-the-badge)](p5-studio-pro/test/verify.js)
 [![License](https://img.shields.io/badge/License-MIT-ff0055?style=for-the-badge)](LICENSE)
 
 </div>
@@ -65,8 +65,8 @@
 Puoi scaricare l'ultima versione precompilata direttamente dalla sezione [GitHub Releases](https://github.com/muccio/p5-Studio-PRO/releases/latest).
 
 ### macOS (Apple Silicon & Intel)
-- **Apple Silicon (M1/M2/M3/M4):** scarica `p5-Studio-PRO-1.8.1-arm64.dmg`.
-- **Apple Intel (x86_64):** scarica `p5-Studio-PRO-1.8.1.dmg`.
+- **Apple Silicon (M1/M2/M3/M4):** scarica `p5-Studio-PRO-1.8.2-arm64.dmg`.
+- **Apple Intel (x86_64):** scarica `p5-Studio-PRO-1.8.2.dmg`.
 
 Apri il file `.dmg` scaricato e trascina l'icona di **p5-Studio-PRO** nella cartella **Applicazioni**.
 
@@ -92,8 +92,8 @@ Questo avviene sulle app open-source non notarizzate su macOS Apple Silicon a ca
 ---
 
 ### Windows (Installer & Portable)
-- **Installer Windows (.exe):** scarica `p5-Studio-PRO Setup 1.8.1.exe`. Esegui l'installer guidato con installazione automatica e icona sul desktop.
-- **Versione Portable (.exe):** scarica `p5-Studio-PRO 1.8.1.exe`. Non richiede installazione, puoi eseguirlo direttamente anche da chiavetta USB.
+- **Installer Windows (.exe):** scarica `p5-Studio-PRO Setup 1.8.2.exe`. Esegui l'installer guidato con installazione automatica e icona sul desktop.
+- **Versione Portable (.exe):** scarica `p5-Studio-PRO 1.8.2.exe`. Non richiede installazione, puoi eseguirlo direttamente anche da chiavetta USB.
 
 ---
 
