@@ -49,6 +49,55 @@ let ffmpegExporter = null;
 let performanceManager = null;
 let syphonSpoutManager = null;
 let activeAudioBandRanges = null;
+let activeAudioDeviceId = 'default';
+let activeVideoDeviceId = 'default';
+
+const _crashReloadHistory = new Map();
+function canAutoReloadTarget(target) {
+  const now = Date.now();
+  const prev = (_crashReloadHistory.get(target) || []).filter((ts) => (now - ts) < 15000);
+  if (prev.length >= 2) {
+    _crashReloadHistory.set(target, prev);
+    return false;
+  }
+  prev.push(now);
+  _crashReloadHistory.set(target, prev);
+  return true;
+}
+
+function attachProcessRecoveryListeners(win, target) {
+  if (!win || !win.webContents) return;
+  win.webContents.on('render-process-gone', (event, details) => {
+    const reason = (details && details.reason) || 'unknown';
+    const exitCode = details && typeof details.exitCode === 'number' ? details.exitCode : -1;
+    console.error(`[Main] Render process gone (${target}):`, details);
+    if (reason === 'clean-exit') return;
+
+    if (target !== 'main' && mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('engine:processCrash', { target, reason, exitCode });
+    }
+    if (!win.isDestroyed() && canAutoReloadTarget(target)) {
+      setTimeout(() => {
+        try {
+          if (!win.isDestroyed()) win.webContents.reload();
+        } catch (err) {
+          console.error(`[Main] Failed to auto-reload ${target}:`, err);
+        }
+      }, target === 'main' ? 400 : 500);
+    }
+  });
+
+  win.on('unresponsive', () => {
+    console.warn(`[Main] Window unresponsive detected (${target})`);
+    if (target !== 'main' && mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('engine:processCrash', {
+        target,
+        reason: 'unresponsive',
+        exitCode: 0
+      });
+    }
+  });
+}
 
 function getProdPath() {
   const candidates = [
@@ -121,7 +170,7 @@ function compareSemver(a, b) {
 }
 
 async function checkForGitHubUpdates() {
-  const currentVersion = app.getVersion() || '1.8.2';
+  const currentVersion = app.getVersion() || '1.8.3';
   const repoUrl = 'https://github.com/muccio/p5-Studio-PRO';
   const apiUrl = 'https://api.github.com/repos/muccio/p5-Studio-PRO/releases/latest';
 
@@ -317,9 +366,7 @@ async function createMainWindow() {
     console.error(`[Main] MainWindow failed to load: ${errorDescription} (${errorCode}) at ${validatedURL}`);
   });
 
-  mainWindow.webContents.on('render-process-gone', (event, details) => {
-    console.error(`[Main] Render process gone:`, details);
-  });
+  attachProcessRecoveryListeners(mainWindow, 'main');
 
   mainWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {
     console.log(`[Renderer ${level}] ${message} (${sourceId}:${line})`);
@@ -420,12 +467,14 @@ async function openLiveWindow(options = {}) {
   liveWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {
     console.log(`[LiveWin ${level}] ${message} (${sourceId}:${line})`);
   });
+  attachProcessRecoveryListeners(liveWindow, 'live');
 
   // Commit/snapshot current project to live buffer before opening Live Stage window
   projectManager.commitToLiveBuffer();
 
   const bandParam = activeAudioBandRanges ? `&bandRanges=${encodeURIComponent(JSON.stringify(activeAudioBandRanges))}` : '';
-  const liveUrl = `${projectManager.getServerUrl()}/__live/index.html?live=true${bandParam}&t=${Date.now()}`;
+  const deviceParam = `&audioDevice=${encodeURIComponent(activeAudioDeviceId || 'default')}&videoDevice=${encodeURIComponent(activeVideoDeviceId || 'default')}`;
+  const liveUrl = `${projectManager.getServerUrl()}/__live/index.html?live=true${bandParam}${deviceParam}&t=${Date.now()}`;
   await liveWindow.loadURL(liveUrl);
   liveWindow.show();
 
@@ -596,9 +645,11 @@ async function openPreviewWindow() {
   previewWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {
     console.log(`[PreviewWin ${level}] ${message} (${sourceId}:${line})`);
   });
+  attachProcessRecoveryListeners(previewWindow, 'preview');
 
   const bandParam = activeAudioBandRanges ? `&bandRanges=${encodeURIComponent(JSON.stringify(activeAudioBandRanges))}` : '';
-  const previewUrl = `${projectManager.getServerUrl()}/index.html?popout=true${bandParam}&t=${Date.now()}`;
+  const deviceParam = `&audioDevice=${encodeURIComponent(activeAudioDeviceId || 'default')}&videoDevice=${encodeURIComponent(activeVideoDeviceId || 'default')}`;
+  const previewUrl = `${projectManager.getServerUrl()}/index.html?popout=true${bandParam}${deviceParam}&t=${Date.now()}`;
   await previewWindow.loadURL(previewUrl);
   previewWindow.show();
 
@@ -823,7 +874,7 @@ function setupIPC() {
 
   // --- System Version & GitHub Release Update Checker IPC ---
   ipcMain.handle('system:getAppVersion', () => {
-    return app.getVersion() || '1.8.2';
+    return app.getVersion() || '1.8.3';
   });
   ipcMain.handle('system:checkForUpdates', async () => {
     return await checkForGitHubUpdates();
@@ -1187,7 +1238,35 @@ function setupIPC() {
     return false;
   });
 
-  // --- Audio Analysis Frequency Band Ranges IPC ---
+  // --- Audio & Webcam Device Selection + Analysis Band Ranges IPC ---
+  ipcMain.handle('audio:setDevice', (event, deviceId) => {
+    activeAudioDeviceId = deviceId || 'default';
+    if (liveWindow && !liveWindow.isDestroyed()) {
+      liveWindow.webContents.send('audio:setDevice', activeAudioDeviceId);
+    }
+    if (syphonSpoutManager && syphonSpoutManager.isActive) {
+      syphonSpoutManager.forwardIPC('audio:setDevice', activeAudioDeviceId);
+    }
+    if (previewWindow && !previewWindow.isDestroyed()) {
+      previewWindow.webContents.send('audio:setDevice', activeAudioDeviceId);
+    }
+    return true;
+  });
+
+  ipcMain.handle('video:setDevice', (event, deviceId) => {
+    activeVideoDeviceId = deviceId || 'default';
+    if (liveWindow && !liveWindow.isDestroyed()) {
+      liveWindow.webContents.send('video:setDevice', activeVideoDeviceId);
+    }
+    if (syphonSpoutManager && syphonSpoutManager.isActive) {
+      syphonSpoutManager.forwardIPC('video:setDevice', activeVideoDeviceId);
+    }
+    if (previewWindow && !previewWindow.isDestroyed()) {
+      previewWindow.webContents.send('video:setDevice', activeVideoDeviceId);
+    }
+    return true;
+  });
+
   ipcMain.handle('audio:setBandRanges', (event, ranges) => {
     activeAudioBandRanges = ranges || null;
     if (liveWindow && !liveWindow.isDestroyed()) {
@@ -1532,6 +1611,21 @@ app.whenReady().then(async () => {
   setupIPC();
   getChatbotManager().attachWebContentsListener(app);
   await createMainWindow();
+
+  app.on('child-process-gone', (event, details) => {
+    const reason = (details && details.reason) || 'unknown';
+    const procType = (details && details.type) || 'child';
+    if (reason !== 'clean-exit') {
+      console.error(`[Main] Child process gone (${procType}):`, details);
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('engine:processCrash', {
+          target: procType,
+          reason,
+          exitCode: details && typeof details.exitCode === 'number' ? details.exitCode : -1
+        });
+      }
+    }
+  });
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {

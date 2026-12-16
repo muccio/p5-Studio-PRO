@@ -51,12 +51,18 @@
       </div>
 
       <div class="header-group header-group-right">
-        <!-- Live Audio Selector & Gain -->
+        <!-- Live Audio & Webcam Selectors + Gain -->
         <div class="audio-input-cluster">
           <div class="device-selector-wrapper" title="Select Audio Input Device">
             <svg class="icon" viewBox="0 0 24 24"><path d="M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z"/></svg>
             <select id="audio-device-select" class="dropdown">
               <option value="default">Default Audio Input</option>
+            </select>
+          </div>
+          <div class="device-selector-wrapper" title="Seleziona Sorgente Webcam / Video Input">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/></svg>
+            <select id="video-device-select" class="dropdown">
+              <option value="default">Default Webcam</option>
             </select>
           </div>
           <div class="audio-gain-wrapper" title="Livello di ingresso / Gain audio (0.1x - 6.0x)">
@@ -274,7 +280,7 @@
           <span id="status-window-opacity" class="status-badge-interactive" title="Opacità Finestra Editor (clicca per impostazioni)">100%</span>
           <button id="btn-status-appearance" class="btn-status-icon" title="Apri Impostazioni Aspetto & Trasparenza">⚙</button>
           <span class="status-sep">|</span>
-          <button id="btn-check-updates" class="btn-status-icon btn-version-badge" title="Versione installata — clicca per verificare la presenza di nuove release su GitHub">v1.8.2</button>
+          <button id="btn-check-updates" class="btn-status-icon btn-version-badge" title="Versione installata — clicca per verificare la presenza di nuove release su GitHub">v1.8.3</button>
         </div>
       </div>
     </section>
@@ -911,7 +917,7 @@
         <div class="syphon-status-card">
           <div class="syphon-status-row">
             <span class="syphon-status-label">Versione Installata:</span>
-            <span id="update-current-version" class="badge">v1.8.2</span>
+            <span id="update-current-version" class="badge">v1.8.3</span>
           </div>
           <div class="syphon-status-row">
             <span class="syphon-status-label">Ultima Release su GitHub:</span>

@@ -820,7 +820,8 @@ body.app-container {
   font-size: 11px;
   outline: none;
   cursor: pointer;
-  max-width: 160px;
+  max-width: 145px;
+  text-overflow: ellipsis;
 }
 .dropdown option {
   background-color: var(--bg-card);

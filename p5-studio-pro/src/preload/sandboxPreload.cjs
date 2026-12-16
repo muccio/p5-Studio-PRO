@@ -19,15 +19,21 @@ try {
 
 window.__isSandboxPreloadLoaded = true;
 
-// Check URL query parameters for offline export mode, live stage, and popout preview
+// Check URL query parameters for offline export mode, live stage, popout preview, and selected devices
 const urlParams = new URLSearchParams(window.location.search);
 const isExportMode = urlParams.get('export') === 'true';
 const isLiveMode = urlParams.get('live') === 'true';
 const isPopoutMode = urlParams.get('popout') === 'true';
+const initialAudioDevice = urlParams.get('audioDevice') || 'default';
+const initialVideoDevice = urlParams.get('videoDevice') || 'default';
 const exportTargetW = parseInt(urlParams.get('w') || '1920', 10);
 const exportTargetH = parseInt(urlParams.get('h') || '1080', 10);
 const exportTargetFps = parseInt(urlParams.get('fps') || '60', 10);
 const exportTotalFrames = parseInt(urlParams.get('totalFrames') || '300', 10);
+
+const _rawRAF = window.requestAnimationFrame
+  ? window.requestAnimationFrame.bind(window)
+  : (fn) => setTimeout(() => fn(performance.now()), 16);
 
 // =========================================================================
 // 0. IDE Console Debug Bridge (console.log, warn, error, info, clear, print)
@@ -86,6 +92,8 @@ function formatConsoleArg(arg, depth = 0) {
 
 let _consoleQueue = [];
 let _consoleFlushScheduled = false;
+let _consoleWindowStart = 0;
+let _consoleWindowCount = 0;
 
 function flushConsoleQueue() {
   _consoleFlushScheduled = false;
@@ -102,10 +110,20 @@ function flushConsoleQueue() {
 
 function pushConsoleEntry(level, args) {
   if (isExportMode) return;
+  const nowTs = Date.now();
+  if (nowTs - _consoleWindowStart > 1000) {
+    _consoleWindowStart = nowTs;
+    _consoleWindowCount = 0;
+  }
+  if (_consoleWindowCount > 80 && level === 'log') {
+    return;
+  }
+  _consoleWindowCount++;
   if (args.length > 0 && typeof args[0] === 'string') {
     const first = args[0];
     if (
       first.startsWith('[ideAudio]') ||
+      first.startsWith('[ideVideo]') ||
       first.startsWith('[sandboxRuntime]') ||
       first.startsWith('[Sandbox]') ||
       first.startsWith('[ideShader]') ||
@@ -129,7 +147,7 @@ function pushConsoleEntry(level, args) {
   }
   if (!_consoleFlushScheduled) {
     _consoleFlushScheduled = true;
-    setTimeout(flushConsoleQueue, 32);
+    setTimeout(flushConsoleQueue, 50);
   }
 }
 
@@ -1253,11 +1271,14 @@ class IdeAudioEngine {
 
     // Audio Input Gain & Device state
     this.inputGain = 1.0;
-    this.currentDeviceId = 'default';
+    this.currentDeviceId = initialAudioDevice || 'default';
     this.gainNode = null;
     this.sourceNode = null;
     this.silentGain = null;
     this._loopRunning = false;
+    this._lastLoopTs = 0;
+    this._lastAudioErrTs = 0;
+    this._lastCtxResumeTs = 0;
   }
 
   async initLive(preferredDeviceId = null) {
@@ -1374,11 +1395,59 @@ class IdeAudioEngine {
     let frameCount = 0;
     const tick = () => {
       if (!this._loopRunning) return;
+      this._lastLoopTs = performance.now();
       frameCount++;
-      this.update(frameCount, 60);
-      requestAnimationFrame(tick);
+      try {
+        this.update(frameCount, 60);
+      } catch (err) {
+        const now = Date.now();
+        if (!this._lastAudioErrTs || (now - this._lastAudioErrTs) > 2000) {
+          this._lastAudioErrTs = now;
+          _origConsole.error('[Engine Guard] ideAudio loop error:', err);
+          if (window.parent && window.parent !== window) {
+            window.parent.postMessage({
+              type: 'engine:diagnostic',
+              source: 'ideAudio',
+              message: err && err.message ? err.message : String(err),
+              stack: err && err.stack ? String(err.stack) : ''
+            }, '*');
+          }
+        }
+      } finally {
+        if (this._loopRunning) {
+          _rawRAF(tick);
+        }
+      }
     };
-    requestAnimationFrame(tick);
+    _rawRAF(tick);
+  }
+
+  dispose() {
+    this._loopRunning = false;
+    if (this.liveStream) {
+      try { this.liveStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+      this.liveStream = null;
+    }
+    if (this.sourceNode) {
+      try { this.sourceNode.disconnect(); } catch (e) {}
+      this.sourceNode = null;
+    }
+    if (this.gainNode) {
+      try { this.gainNode.disconnect(); } catch (e) {}
+      this.gainNode = null;
+    }
+    if (this.silentGain) {
+      try { this.silentGain.disconnect(); } catch (e) {}
+      this.silentGain = null;
+    }
+    if (this.audioCtx) {
+      try {
+        if (this.audioCtx.state !== 'closed') {
+          this.audioCtx.close().catch(() => {});
+        }
+      } catch (e) {}
+      this.audioCtx = null;
+    }
   }
 
   _ensureLiveInit() {
@@ -1609,6 +1678,13 @@ class IdeAudioEngine {
   }
 
   _updateLive() {
+    if (this.audioCtx && (this.audioCtx.state === 'suspended' || this.audioCtx.state === 'interrupted')) {
+      const nowTs = Date.now();
+      if (!this._lastCtxResumeTs || (nowTs - this._lastCtxResumeTs) > 2000) {
+        this._lastCtxResumeTs = nowTs;
+        this.audioCtx.resume().catch(() => {});
+      }
+    }
     if (this.analyser) {
       this.analyser.getByteTimeDomainData(this.liveTimeData);
       this.analyser.getByteFrequencyData(this.liveFreqData);
@@ -2030,6 +2106,9 @@ class IdeOscEngine {
       ipcRenderer.on('audio:setDevice', (event, deviceId) => {
         if (window.ideAudio) window.ideAudio.setDevice(deviceId);
       });
+      ipcRenderer.on('video:setDevice', (event, deviceId) => {
+        if (window.ideVideo) window.ideVideo.setDevice(deviceId);
+      });
     }
 
     // Also support window postMessage from parent IDE
@@ -2042,6 +2121,8 @@ class IdeOscEngine {
         if (window.ideAudio) window.ideAudio.setGain(data.gain);
       } else if (data.type === 'audio:setDevice' && typeof data.deviceId === 'string') {
         if (window.ideAudio) window.ideAudio.setDevice(data.deviceId);
+      } else if (data.type === 'video:setDevice' && typeof data.deviceId === 'string') {
+        if (window.ideVideo) window.ideVideo.setDevice(data.deviceId);
       } else if (data.type === 'audio:setBandRanges' && data.ranges) {
         if (window.ideAudio) window.ideAudio.setBandRanges(data.ranges);
       } else if (data.type === 'audio:resume') {
@@ -2760,15 +2841,217 @@ function applyViewportConfig(cfg = {}) {
 }
 
 // =========================================================================
+// 5e. ideVideo: Webcam Source Routing & Hot-Swap Controller
+// =========================================================================
+class IdeVideoDeviceController {
+  constructor(initialDeviceId = 'default') {
+    this.currentDeviceId = initialDeviceId || 'default';
+    this.activeRecords = new Set();
+    this._installed = false;
+    this._installMediaHook();
+  }
+
+  _buildVideoConstraint(baseVideo, mode = 'exact') {
+    if (!this.currentDeviceId || this.currentDeviceId === 'default') {
+      return baseVideo;
+    }
+    const devConstraint = mode === 'exact' ? { exact: this.currentDeviceId } : { ideal: this.currentDeviceId };
+    if (baseVideo && typeof baseVideo === 'object') {
+      return { ...baseVideo, deviceId: devConstraint };
+    }
+    return { deviceId: devConstraint };
+  }
+
+  _registerStream(stream, baseVideoConstraints) {
+    if (!stream || typeof stream.getVideoTracks !== 'function') return stream;
+    const tracks = stream.getVideoTracks();
+    if (!tracks || tracks.length === 0) return stream;
+
+    const rec = { stream, baseVideoConstraints };
+    this.activeRecords.add(rec);
+    tracks.forEach((track) => {
+      track.addEventListener('ended', () => {
+        this.activeRecords.delete(rec);
+      }, { once: true });
+    });
+
+    const label = tracks.map(t => t.label).filter(Boolean).join(', ') || 'Webcam Active';
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage({
+        type: 'video:connected',
+        track: label,
+        deviceId: this.currentDeviceId
+      }, '*');
+    }
+    return stream;
+  }
+
+  _installMediaHook() {
+    if (isExportMode || this._installed) return;
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') return;
+    const md = navigator.mediaDevices;
+    const origGUM = md.__origGetUserMedia || md.getUserMedia.bind(md);
+    md.__origGetUserMedia = origGUM;
+    this._installed = true;
+
+    const controller = this;
+    md.getUserMedia = async function (constraints) {
+      if (!constraints || !constraints.video) {
+        return origGUM(constraints);
+      }
+
+      const hasExplicitDeviceId =
+        typeof constraints.video === 'object' && constraints.video.deviceId !== undefined;
+
+      let stream = null;
+      if (!hasExplicitDeviceId && controller.currentDeviceId && controller.currentDeviceId !== 'default') {
+        try {
+          stream = await origGUM({
+            ...constraints,
+            video: controller._buildVideoConstraint(constraints.video, 'exact')
+          });
+        } catch (eExact) {
+          try {
+            stream = await origGUM({
+              ...constraints,
+              video: controller._buildVideoConstraint(constraints.video, 'ideal')
+            });
+          } catch (eIdeal) {
+            stream = await origGUM(constraints);
+          }
+        }
+      } else {
+        stream = await origGUM(constraints);
+      }
+
+      return controller._registerStream(stream, constraints.video);
+    };
+  }
+
+  getDevice() {
+    return this.currentDeviceId || 'default';
+  }
+
+  async setDevice(deviceId) {
+    const nextId = deviceId || 'default';
+    this.currentDeviceId = nextId;
+    if (isExportMode || !navigator.mediaDevices) return;
+    const origGUM = navigator.mediaDevices.__origGetUserMedia || navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+
+    const videoEls = Array.from(document.querySelectorAll('video'));
+    const matchedStreams = new Set();
+    for (const el of videoEls) {
+      const curStream = el.srcObject;
+      if (curStream && typeof curStream.getVideoTracks === 'function' && curStream.getVideoTracks().length > 0) {
+        let baseCfg = true;
+        for (const rec of this.activeRecords) {
+          if (rec.stream === curStream) {
+            baseCfg = rec.baseVideoConstraints || true;
+            break;
+          }
+        }
+        try {
+          const newStream = nextId !== 'default'
+            ? await origGUM({ video: this._buildVideoConstraint(baseCfg, 'ideal'), audio: false })
+            : await origGUM({ video: typeof baseCfg === 'object' ? baseCfg : true, audio: false });
+          this._registerStream(newStream, baseCfg);
+          el.srcObject = newStream;
+          if (typeof el.play === 'function') el.play().catch(() => {});
+          matchedStreams.add(curStream);
+        } catch (err) {
+          _origConsole.warn('[ideVideo] Hot-swap webcam fallito:', err.message);
+        }
+      }
+    }
+
+    for (const oldStream of matchedStreams) {
+      try { oldStream.getVideoTracks().forEach(t => t.stop()); } catch (e) {}
+    }
+  }
+
+  dispose() {
+    for (const rec of this.activeRecords) {
+      try {
+        if (rec.stream && typeof rec.stream.getTracks === 'function') {
+          rec.stream.getTracks().forEach(t => t.stop());
+        }
+      } catch (e) {}
+    }
+    this.activeRecords.clear();
+  }
+}
+
+// =========================================================================
 // 6. Instantiate and Expose Globals
 // =========================================================================
 window.ideAudio = new IdeAudioEngine();
 window.ideAudio.FFT = IdeP5FFT;
 window.ideAudio.Amplitude = IdeP5Amplitude;
 window.ideAudio.AudioIn = IdeP5AudioIn;
+window.ideVideo = new IdeVideoDeviceController(initialVideoDevice);
 window.ideOSC = new IdeOscEngine();
 window.ideShader = new IdeShaderManager();
 window.idePerformance = new IdePerformanceReplayEngine();
+
+// Global Main-Loop try/catch & Lifecycle Cleanup in Live/Popout/Preview Modes
+if (!isExportMode && _rawRAF) {
+  let _consecutiveLoopErrors = 0;
+  let _lastLoopErrReportTs = 0;
+  let _loopHaltedOnErrors = false;
+  window.requestAnimationFrame = function (cb) {
+    return _rawRAF(function (timestamp) {
+      if (typeof cb !== 'function') return;
+      try {
+        cb(timestamp);
+        _consecutiveLoopErrors = 0;
+      } catch (err) {
+        _consecutiveLoopErrors++;
+        const now = Date.now();
+        if ((now - _lastLoopErrReportTs) > 1500) {
+          _lastLoopErrReportTs = now;
+          const msg = (err && err.message) ? err.message : String(err || 'Runtime loop error');
+          const stack = (err && err.stack) ? String(err.stack) : '';
+          _origConsole.error('[Engine Guard] Sandbox loop error:', err);
+          if (window.parent && window.parent !== window) {
+            window.parent.postMessage({
+              type: 'engine:diagnostic',
+              source: 'requestAnimationFrame',
+              message: msg,
+              stack
+            }, '*');
+          }
+        }
+        if (_consecutiveLoopErrors >= 20 && !_loopHaltedOnErrors) {
+          _loopHaltedOnErrors = true;
+          try { if (typeof window.noLoop === 'function') window.noLoop(); } catch (_) {}
+          try {
+            const p = window._p5Instance || window.p5Instance;
+            if (p && typeof p.noLoop === 'function') p.noLoop();
+          } catch (_) {}
+        }
+      }
+    });
+  };
+}
+
+const disposePreloadSandboxResources = () => {
+  try { if (window.ideAudio && typeof window.ideAudio.dispose === 'function') window.ideAudio.dispose(); } catch (_) {}
+  try { if (window.ideVideo && typeof window.ideVideo.dispose === 'function') window.ideVideo.dispose(); } catch (_) {}
+};
+if (!isExportMode) {
+  window.addEventListener('pagehide', disposePreloadSandboxResources);
+  window.addEventListener('beforeunload', disposePreloadSandboxResources);
+  window.addEventListener('webglcontextlost', (e) => {
+    try { e.preventDefault(); } catch (_) {}
+    _origConsole.warn('[Engine Guard] WebGL context lost detected');
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage({
+        type: 'engine:webglLost',
+        message: 'WebGL context lost in preview sandbox'
+      }, '*');
+    }
+  }, true);
+}
 
 if (ipcRenderer) {
   ipcRenderer.on('preview:setViewportConfig', (event, cfg) => {

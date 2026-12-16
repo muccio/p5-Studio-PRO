@@ -11,7 +11,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     requestMicrophoneAccess: () => ipcRenderer.invoke('system:requestMicrophoneAccess'),
     requestCameraAccess: () => ipcRenderer.invoke('system:requestCameraAccess'),
     getAppVersion: () => ipcRenderer.invoke('system:getAppVersion'),
-    checkForUpdates: () => ipcRenderer.invoke('system:checkForUpdates')
+    checkForUpdates: () => ipcRenderer.invoke('system:checkForUpdates'),
+    onEngineCrash: (callback) => {
+      const listener = (event, data) => callback(data);
+      ipcRenderer.on('engine:processCrash', listener);
+      return () => ipcRenderer.removeListener('engine:processCrash', listener);
+    }
   },
 
   // --- Window Controls ---
@@ -70,7 +75,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   audio: {
     saveTakeWav: (takeDir, channelData, sampleRate) =>
       ipcRenderer.invoke('audio:saveTakeWav', { takeDir, channelData, sampleRate }),
-    setBandRanges: (ranges) => ipcRenderer.invoke('audio:setBandRanges', ranges)
+    setBandRanges: (ranges) => ipcRenderer.invoke('audio:setBandRanges', ranges),
+    setDevice: (deviceId) => ipcRenderer.invoke('audio:setDevice', deviceId)
+  },
+
+  // --- Webcam / Video Source Selection ---
+  video: {
+    setDevice: (deviceId) => ipcRenderer.invoke('video:setDevice', deviceId)
   },
 
   // --- Isolated Live Performance Recorder & Hook Replay ---

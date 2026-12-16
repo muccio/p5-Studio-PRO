@@ -85,6 +85,14 @@ class IDEApp {
     const savedGain = parseFloat(localStorage.getItem('p5_studio_audio_gain') || '1.0');
     this.currentAudioGain = (!isNaN(savedGain) && savedGain >= 0.1 && savedGain <= 10.0) ? savedGain : 1.0;
     this.currentAudioDeviceId = localStorage.getItem('p5_studio_audio_device') || 'default';
+    this.currentVideoDeviceId = localStorage.getItem('p5_studio_video_device') || 'default';
+    this.latestAudioMetricsTs = 0;
+    this.lastPreviewHeartbeatTs = performance.now();
+    this.lastPreviewLoadTs = 0;
+    this.autoRecoveryCount = 0;
+    this._lastDiagnosticTsByKey = new Map();
+    this._watchdogInterval = null;
+    this._watchdogNudged = false;
     this.defaultBandRanges = {
       sub: [20, 60],
       bass: [60, 250],
@@ -151,6 +159,8 @@ class IDEApp {
     this.initAppearanceControls();
     this.initCollapsiblePanels();
     this.initVersionUpdateChecker();
+    this.initGlobalErrorGuard();
+    this.initEngineWatchdog();
 
     // Restore window opacity from saved preferences
     if (this.currentWindowOpacity !== 1.0) {
@@ -197,10 +207,27 @@ class IDEApp {
         alert(`Export Failed: ${err.message}`);
         this.resetExportUI();
       });
+      if (window.electronAPI.system && window.electronAPI.system.onEngineCrash) {
+        window.electronAPI.system.onEngineCrash((info) => {
+          const target = (info && info.target) || 'engine';
+          const reason = (info && info.reason) || 'unknown';
+          this.reportEngineDiagnostic(
+            `Process-${target}`,
+            `Crash o blocco processo (${target}: ${reason}, exitCode=${info && info.exitCode})`
+          );
+        });
+      }
     }
 
-    // Populate Audio Devices
+    // Populate Audio & Webcam Devices + live hot-plug updates
     this.populateAudioDevices();
+    this.populateVideoDevices();
+    if (navigator.mediaDevices && typeof navigator.mediaDevices.addEventListener === 'function') {
+      navigator.mediaDevices.addEventListener('devicechange', () => {
+        this.populateAudioDevices();
+        this.populateVideoDevices();
+      });
+    }
   }
 
   // =========================================================================
@@ -819,10 +846,18 @@ class IDEApp {
   // =========================================================================
   // 3. Preview Sandbox Management & Integrated Debug Console
   // =========================================================================
+  buildPreviewUrl(baseServerUrl) {
+    const aDev = encodeURIComponent(this.currentAudioDeviceId || 'default');
+    const vDev = encodeURIComponent(this.currentVideoDeviceId || 'default');
+    return `${baseServerUrl}/index.html?audioDevice=${aDev}&videoDevice=${vDev}&t=${Date.now()}`;
+  }
+
   loadPreview() {
     if (!this.projectInfo || !this.projectInfo.serverUrl) return;
     const frame = document.getElementById('preview-frame');
-    frame.src = `${this.projectInfo.serverUrl}/index.html?t=${Date.now()}`;
+    this.lastPreviewLoadTs = performance.now();
+    this.lastPreviewHeartbeatTs = performance.now();
+    frame.src = this.buildPreviewUrl(this.projectInfo.serverUrl);
 
     if (this._previewListenersAttached) return;
     this._previewListenersAttached = true;
@@ -897,6 +932,16 @@ class IDEApp {
         }
       } else if (data.type === 'audio:update') {
         this.latestAudioMetrics = data;
+        this.latestAudioMetricsTs = performance.now();
+        this.lastPreviewHeartbeatTs = this.latestAudioMetricsTs;
+        this._watchdogNudged = false;
+      } else if (data.type === 'video:connected') {
+        this.populateVideoDevices();
+      } else if (data.type === 'engine:diagnostic') {
+        this.reportEngineDiagnostic(data.source || 'Sandbox', data.message, data.stack);
+      } else if (data.type === 'engine:webglLost') {
+        this.reportEngineDiagnostic('WebGL', data.message || 'WebGL context lost — riavvio automatico motore...');
+        this.recoverEngine('WebGL context lost');
       } else if (data.type === 'preview:wheelZoom') {
         this.stepPreviewZoom(data.deltaY < 0 ? 1 : -1);
       } else if (data.type === 'preview:toggleInlineFullscreen') {
@@ -907,11 +952,15 @@ class IDEApp {
     });
 
     frame.addEventListener('load', () => {
+      this.lastPreviewHeartbeatTs = performance.now();
       this.sendAudioGainToPreview(this.currentAudioGain);
       this.sendAudioBandRangesToPreview(this.currentBandRanges);
       this.sendViewportConfigToPreview();
       if (this.currentAudioDeviceId && this.currentAudioDeviceId !== 'default') {
         this.sendAudioDeviceToPreview(this.currentAudioDeviceId);
+      }
+      if (this.currentVideoDeviceId && this.currentVideoDeviceId !== 'default') {
+        this.sendVideoDeviceToPreview(this.currentVideoDeviceId);
       }
     });
   }
@@ -1045,10 +1094,13 @@ class IDEApp {
     this.toggleInlinePreviewFullscreen(false);
   }
 
-  async restartPreview() {
+  async restartPreview(options = {}) {
+    if (!options || !options.isAutoRecovery) {
+      this.autoRecoveryCount = 0;
+    }
     await this.flushPendingSave();
     this.hasJsErrors = false;
-    if (this.consoleAutoClear) {
+    if (this.consoleAutoClear && (!options || !options.isAutoRecovery)) {
       this.clearConsole();
     }
     const hadEditorFocus = this.editor && this.editor.hasTextFocus();
@@ -1068,9 +1120,12 @@ class IDEApp {
       } catch (e) {}
     }
     const frame = document.getElementById('preview-frame');
+    this.lastPreviewLoadTs = performance.now();
+    this.lastPreviewHeartbeatTs = performance.now();
+    this._watchdogNudged = false;
     if (frame) {
       if (this.projectInfo && this.projectInfo.serverUrl) {
-        const nextUrl = `${this.projectInfo.serverUrl}/index.html?t=${Date.now()}`;
+        const nextUrl = this.buildPreviewUrl(this.projectInfo.serverUrl);
         try {
           if (frame.contentWindow && frame.contentWindow.location) {
             frame.contentWindow.location.replace(nextUrl);
@@ -1268,128 +1323,163 @@ class IDEApp {
     const draw = () => {
       requestAnimationFrame(draw);
 
-      const isInlineFullscreen = document.querySelector('.preview-panel.inline-fullscreen') !== null;
-      if (document.hidden || this.isLiveOccludingMain || isInlineFullscreen) {
-        return;
-      }
-
-      const w = this.fftCanvas.width;
-      const h = this.fftCanvas.height;
-      this.fftCtx.fillStyle = '#080a0d';
-      this.fftCtx.fillRect(0, 0, w, h);
-
-      const barCount = 32;
-      const barWidth = (w / barCount) - 1;
-
-      let rms = 0;
-      let bands = { sub: 0, bass: 0, lowMid: 0, mid: 0, highMid: 0, treble: 0 };
-      const frame = document.getElementById('preview-frame');
-
-      if (this.latestAudioMetrics) {
-        rms = this.latestAudioMetrics.rms || 0;
-        bands = this.latestAudioMetrics.bands || bands;
-        const fftData = this.latestAudioMetrics.fft || [];
-
-        for (let i = 0; i < barCount; i++) {
-          const val = fftData[i * 4] || 0;
-          const barHeight = (val / 255.0) * h;
-          this.fftCtx.fillStyle = i < 8 ? '#00f0ff' : (i < 18 ? '#ffb700' : '#ff0077');
-          this.fftCtx.fillRect(i * (barWidth + 1), h - barHeight, barWidth, barHeight);
+      try {
+        const isInlineFullscreen = document.querySelector('.preview-panel.inline-fullscreen') !== null;
+        if (document.hidden || this.isLiveOccludingMain || isInlineFullscreen) {
+          return;
         }
 
-        const waveData = this.latestAudioMetrics.wave || [];
-        this.waveCtx.fillStyle = '#080a0d';
-        this.waveCtx.fillRect(0, 0, w, h);
-        this.waveCtx.strokeStyle = '#ffb700';
-        this.waveCtx.lineWidth = 1.5;
-        this.waveCtx.beginPath();
-
-        const sliceW = w / 128.0;
-        for (let i = 0; i < 128; i++) {
-          const v = (waveData[i] || 128) / 128.0;
-          const y = (v * h) / 2;
-          if (i === 0) this.waveCtx.moveTo(0, y);
-          else this.waveCtx.lineTo(i * sliceW, y);
+        if (!this.fftCanvas || !this.fftCtx || !this.waveCanvas || !this.waveCtx) {
+          return;
         }
-        this.waveCtx.stroke();
-      } else {
-        try {
-          if (frame && frame.contentWindow && frame.contentWindow.ideAudio) {
-            const audio = frame.contentWindow.ideAudio;
-            rms = audio.getRMS();
-            bands = audio.bands;
-            const fftData = audio.getFFT();
-            for (let i = 0; i < barCount; i++) {
-              const val = fftData[i * 4] || 0;
-              const barHeight = (val / 255.0) * h;
-              this.fftCtx.fillStyle = i < 8 ? '#00f0ff' : (i < 18 ? '#ffb700' : '#ff0077');
-              this.fftCtx.fillRect(i * (barWidth + 1), h - barHeight, barWidth, barHeight);
+
+        const w = this.fftCanvas.width;
+        const h = this.fftCanvas.height;
+        this.fftCtx.fillStyle = '#080a0d';
+        this.fftCtx.fillRect(0, 0, w, h);
+
+        const barCount = 32;
+        const barWidth = (w / barCount) - 1;
+
+        let rms = 0;
+        let bands = { sub: 0, bass: 0, lowMid: 0, mid: 0, highMid: 0, treble: 0 };
+        const frame = document.getElementById('preview-frame');
+
+        // Expire stale metrics if preview audio stream stopped responding (> 1.5s)
+        if (this.latestAudioMetrics && this.latestAudioMetricsTs > 0 && (performance.now() - this.latestAudioMetricsTs) > 1500) {
+          this.latestAudioMetrics = null;
+        }
+
+        if (this.latestAudioMetrics) {
+          rms = Number(this.latestAudioMetrics.rms) || 0;
+          const bIn = this.latestAudioMetrics.bands || {};
+          bands = {
+            sub: Number(bIn.sub) || 0,
+            bass: Number(bIn.bass) || 0,
+            lowMid: Number(bIn.lowMid) || 0,
+            mid: Number(bIn.mid) || 0,
+            highMid: Number(bIn.highMid) || 0,
+            treble: Number(bIn.treble) || 0
+          };
+          const fftData = this.latestAudioMetrics.fft || [];
+
+          for (let i = 0; i < barCount; i++) {
+            const val = fftData[i * 4] || 0;
+            const barHeight = (val / 255.0) * h;
+            this.fftCtx.fillStyle = i < 8 ? '#00f0ff' : (i < 18 ? '#ffb700' : '#ff0077');
+            this.fftCtx.fillRect(i * (barWidth + 1), h - barHeight, barWidth, barHeight);
+          }
+
+          const waveData = this.latestAudioMetrics.wave || [];
+          this.waveCtx.fillStyle = '#080a0d';
+          this.waveCtx.fillRect(0, 0, w, h);
+          this.waveCtx.strokeStyle = '#ffb700';
+          this.waveCtx.lineWidth = 1.5;
+          this.waveCtx.beginPath();
+
+          const sliceW = w / 128.0;
+          for (let i = 0; i < 128; i++) {
+            const v = (waveData[i] !== undefined ? waveData[i] : 128) / 128.0;
+            const y = (v * h) / 2;
+            if (i === 0) this.waveCtx.moveTo(0, y);
+            else this.waveCtx.lineTo(i * sliceW, y);
+          }
+          this.waveCtx.stroke();
+        } else {
+          let readLiveDirectly = false;
+          try {
+            if (frame && frame.contentWindow && frame.contentWindow.ideAudio) {
+              const audio = frame.contentWindow.ideAudio;
+              rms = Number(audio.getRMS()) || 0;
+              bands = audio.bands || bands;
+              const fftData = audio.getFFT() || [];
+              for (let i = 0; i < barCount; i++) {
+                const val = fftData[i * 4] || 0;
+                const barHeight = (val / 255.0) * h;
+                this.fftCtx.fillStyle = i < 8 ? '#00f0ff' : (i < 18 ? '#ffb700' : '#ff0077');
+                this.fftCtx.fillRect(i * (barWidth + 1), h - barHeight, barWidth, barHeight);
+              }
+
+              const waveData = audio.getWaveform() || [];
+              this.waveCtx.fillStyle = '#080a0d';
+              this.waveCtx.fillRect(0, 0, w, h);
+              this.waveCtx.strokeStyle = '#ffb700';
+              this.waveCtx.lineWidth = 1.5;
+              this.waveCtx.beginPath();
+
+              const sliceW = w / 128.0;
+              for (let i = 0; i < 128; i++) {
+                const v = (waveData[i * 8] !== undefined ? waveData[i * 8] : 128) / 128.0;
+                const y = (v * h) / 2;
+                if (i === 0) this.waveCtx.moveTo(0, y);
+                else this.waveCtx.lineTo(i * sliceW, y);
+              }
+              this.waveCtx.stroke();
+              readLiveDirectly = true;
             }
-
-            const waveData = audio.getWaveform();
+          } catch (e) {
+            // Cross-origin access safely handled
+          }
+          if (!readLiveDirectly) {
             this.waveCtx.fillStyle = '#080a0d';
             this.waveCtx.fillRect(0, 0, w, h);
-            this.waveCtx.strokeStyle = '#ffb700';
-            this.waveCtx.lineWidth = 1.5;
-            this.waveCtx.beginPath();
-
-            const sliceW = w / 128.0;
-            for (let i = 0; i < 128; i++) {
-              const v = (waveData[i * 8] || 128) / 128.0;
-              const y = (v * h) / 2;
-              if (i === 0) this.waveCtx.moveTo(0, y);
-              else this.waveCtx.lineTo(i * sliceW, y);
-            }
-            this.waveCtx.stroke();
           }
-        } catch (e) {
-          // Cross-origin access safely handled
         }
-      }
 
-      document.getElementById('meter-sub').style.height = `${Math.min(100, bands.sub * 100)}%`;
-      document.getElementById('meter-bass').style.height = `${Math.min(100, bands.bass * 100)}%`;
-      document.getElementById('meter-lowmid').style.height = `${Math.min(100, bands.lowMid * 100)}%`;
-      document.getElementById('meter-mid').style.height = `${Math.min(100, bands.mid * 100)}%`;
-      document.getElementById('meter-highmid').style.height = `${Math.min(100, bands.highMid * 100)}%`;
-      document.getElementById('meter-treble').style.height = `${Math.min(100, bands.treble * 100)}%`;
-      document.getElementById('rms-badge').textContent = `RMS: ${rms.toFixed(2)}`;
+        const meterSub = document.getElementById('meter-sub');
+        const meterBass = document.getElementById('meter-bass');
+        const meterLowMid = document.getElementById('meter-lowmid');
+        const meterMid = document.getElementById('meter-mid');
+        const meterHighMid = document.getElementById('meter-highmid');
+        const meterTreble = document.getElementById('meter-treble');
+        const rmsBadge = document.getElementById('rms-badge');
 
-      // Input level metering with smooth peak hold & dB conversion
-      const now = performance.now();
-      if (!this.inputPeakHold || rms > this.inputPeakHold) {
-        this.inputPeakHold = rms;
-        this.inputPeakHoldTime = now;
-      } else if (now - this.inputPeakHoldTime > 800) {
-        this.inputPeakHold = Math.max(rms, this.inputPeakHold * 0.94);
-      }
+        if (meterSub) meterSub.style.height = `${Math.min(100, (bands.sub || 0) * 100)}%`;
+        if (meterBass) meterBass.style.height = `${Math.min(100, (bands.bass || 0) * 100)}%`;
+        if (meterLowMid) meterLowMid.style.height = `${Math.min(100, (bands.lowMid || 0) * 100)}%`;
+        if (meterMid) meterMid.style.height = `${Math.min(100, (bands.mid || 0) * 100)}%`;
+        if (meterHighMid) meterHighMid.style.height = `${Math.min(100, (bands.highMid || 0) * 100)}%`;
+        if (meterTreble) meterTreble.style.height = `${Math.min(100, (bands.treble || 0) * 100)}%`;
+        if (rmsBadge) rmsBadge.textContent = `RMS: ${rms.toFixed(2)}`;
 
-      const db = rms > 0.0005 ? Math.min(0, Math.max(-60, 20 * Math.log10(rms * 1.5))) : -60;
-      const dbText = db <= -55 ? '-inf' : `${Math.round(db)} dB`;
-      const levelPercent = Math.min(100, Math.max(0, ((db + 60) / 60) * 100));
-      const peakDb = Math.min(0, Math.max(-60, 20 * Math.log10(Math.max(0.0005, this.inputPeakHold * 1.5))));
-      const peakPercent = Math.min(100, Math.max(0, ((peakDb + 60) / 60) * 100));
+        // Input level metering with smooth peak hold & dB conversion
+        const now = performance.now();
+        if (!this.inputPeakHold || rms > this.inputPeakHold) {
+          this.inputPeakHold = rms;
+          this.inputPeakHoldTime = now;
+        } else if (now - this.inputPeakHoldTime > 800) {
+          this.inputPeakHold = Math.max(rms, this.inputPeakHold * 0.94);
+        }
 
-      const headerVuFill = document.getElementById('header-vu-fill');
-      const headerVuPeak = document.getElementById('header-vu-peak');
-      const headerVuDb = document.getElementById('header-vu-db');
-      if (headerVuFill) headerVuFill.style.width = `${levelPercent}%`;
-      if (headerVuPeak) headerVuPeak.style.left = `${peakPercent}%`;
-      if (headerVuDb) {
-        headerVuDb.textContent = dbText;
-        if (db >= -1) headerVuDb.classList.add('vu-clip');
-        else headerVuDb.classList.remove('vu-clip');
-      }
+        const db = rms > 0.0005 ? Math.min(0, Math.max(-60, 20 * Math.log10(rms * 1.5))) : -60;
+        const dbText = db <= -55 ? '-inf' : `${Math.round(db)} dB`;
+        const levelPercent = Math.min(100, Math.max(0, ((db + 60) / 60) * 100));
+        const peakDb = Math.min(0, Math.max(-60, 20 * Math.log10(Math.max(0.0005, this.inputPeakHold * 1.5))));
+        const peakPercent = Math.min(100, Math.max(0, ((peakDb + 60) / 60) * 100));
 
-      const inputVuFill = document.getElementById('input-vu-fill');
-      const inputVuPeak = document.getElementById('input-vu-peak');
-      const panelVuDb = document.getElementById('panel-vu-db');
-      if (inputVuFill) inputVuFill.style.width = `${levelPercent}%`;
-      if (inputVuPeak) inputVuPeak.style.left = `${peakPercent}%`;
-      if (panelVuDb) {
-        panelVuDb.textContent = dbText;
-        if (db >= -1) panelVuDb.classList.add('vu-clip');
-        else panelVuDb.classList.remove('vu-clip');
+        const headerVuFill = document.getElementById('header-vu-fill');
+        const headerVuPeak = document.getElementById('header-vu-peak');
+        const headerVuDb = document.getElementById('header-vu-db');
+        if (headerVuFill) headerVuFill.style.width = `${levelPercent}%`;
+        if (headerVuPeak) headerVuPeak.style.left = `${peakPercent}%`;
+        if (headerVuDb) {
+          headerVuDb.textContent = dbText;
+          if (db >= -1) headerVuDb.classList.add('vu-clip');
+          else headerVuDb.classList.remove('vu-clip');
+        }
+
+        const inputVuFill = document.getElementById('input-vu-fill');
+        const inputVuPeak = document.getElementById('input-vu-peak');
+        const panelVuDb = document.getElementById('panel-vu-db');
+        if (inputVuFill) inputVuFill.style.width = `${levelPercent}%`;
+        if (inputVuPeak) inputVuPeak.style.left = `${peakPercent}%`;
+        if (panelVuDb) {
+          panelVuDb.textContent = dbText;
+          if (db >= -1) panelVuDb.classList.add('vu-clip');
+          else panelVuDb.classList.remove('vu-clip');
+        }
+      } catch (err) {
+        this.reportEngineDiagnostic('AudioMeters', err);
       }
     };
 
@@ -1474,14 +1564,34 @@ class IDEApp {
   }
 
   sendAudioDeviceToPreview(deviceId) {
+    const nextId = deviceId || 'default';
     const frame = document.getElementById('preview-frame');
     if (frame && frame.contentWindow) {
-      frame.contentWindow.postMessage({ type: 'audio:setDevice', deviceId }, '*');
+      frame.contentWindow.postMessage({ type: 'audio:setDevice', deviceId: nextId }, '*');
       try {
         if (frame.contentWindow.ideAudio && typeof frame.contentWindow.ideAudio.setDevice === 'function') {
-          frame.contentWindow.ideAudio.setDevice(deviceId);
+          frame.contentWindow.ideAudio.setDevice(nextId);
         }
       } catch (e) {}
+    }
+    if (window.electronAPI && window.electronAPI.audio && window.electronAPI.audio.setDevice) {
+      window.electronAPI.audio.setDevice(nextId).catch(() => {});
+    }
+  }
+
+  sendVideoDeviceToPreview(deviceId) {
+    const nextId = deviceId || 'default';
+    const frame = document.getElementById('preview-frame');
+    if (frame && frame.contentWindow) {
+      frame.contentWindow.postMessage({ type: 'video:setDevice', deviceId: nextId }, '*');
+      try {
+        if (frame.contentWindow.ideVideo && typeof frame.contentWindow.ideVideo.setDevice === 'function') {
+          frame.contentWindow.ideVideo.setDevice(nextId);
+        }
+      } catch (e) {}
+    }
+    if (window.electronAPI && window.electronAPI.video && window.electronAPI.video.setDevice) {
+      window.electronAPI.video.setDevice(nextId).catch(() => {});
     }
   }
 
@@ -1734,6 +1844,169 @@ class IDEApp {
     } catch (e) {
       console.warn('[Audio] Failed to enumerate audio devices:', e);
     }
+  }
+
+  async populateVideoDevices({ unlockLabels = false } = {}) {
+    try {
+      const select = document.getElementById('video-device-select');
+      if (!select || !navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+
+      let devices = await navigator.mediaDevices.enumerateDevices();
+      let videoInputs = devices.filter(d => d.kind === 'videoinput');
+      const hasUnlabeled = videoInputs.some(d => !d.label);
+
+      if (unlockLabels && hasUnlabeled) {
+        try {
+          if (window.electronAPI && window.electronAPI.system && window.electronAPI.system.requestCameraAccess) {
+            await window.electronAPI.system.requestCameraAccess();
+          }
+          const origGUM = navigator.mediaDevices.__origGetUserMedia || navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+          const probe = await origGUM({ video: true, audio: false });
+          if (probe && typeof probe.getTracks === 'function') {
+            probe.getTracks().forEach(t => t.stop());
+          }
+          devices = await navigator.mediaDevices.enumerateDevices();
+          videoInputs = devices.filter(d => d.kind === 'videoinput');
+        } catch (err) {
+          console.warn('[Video] Camera label probe skipped:', err.message);
+        }
+      }
+
+      select.innerHTML = '';
+      const defaultOpt = document.createElement('option');
+      defaultOpt.value = 'default';
+      defaultOpt.textContent = 'Default Webcam';
+      select.appendChild(defaultOpt);
+
+      let idx = 1;
+      for (const dev of videoInputs) {
+        if (!dev.deviceId || dev.deviceId === 'default') continue;
+        const option = document.createElement('option');
+        option.value = dev.deviceId;
+        option.textContent = dev.label || `Webcam ${idx}`;
+        select.appendChild(option);
+        idx++;
+      }
+
+      if (this.currentVideoDeviceId) {
+        const hasMatch = Array.from(select.options).some(o => o.value === this.currentVideoDeviceId);
+        select.value = hasMatch ? this.currentVideoDeviceId : 'default';
+      }
+
+      if (!select.dataset.listenerAttached) {
+        select.dataset.listenerAttached = 'true';
+        select.addEventListener('change', () => {
+          this.currentVideoDeviceId = select.value;
+          localStorage.setItem('p5_studio_video_device', select.value);
+          this.sendVideoDeviceToPreview(select.value);
+        });
+        const unlockOnce = () => {
+          if (!select.dataset.labelsUnlocked) {
+            const unlabeled = Array.from(select.options).some(o => o.value !== 'default' && /^Webcam \d+$/.test(o.textContent));
+            if (unlabeled || select.options.length <= 1) {
+              select.dataset.labelsUnlocked = 'true';
+              this.populateVideoDevices({ unlockLabels: true });
+            }
+          }
+        };
+        select.addEventListener('mousedown', unlockOnce);
+        select.addEventListener('focus', unlockOnce);
+      }
+    } catch (e) {
+      console.warn('[Video] Failed to enumerate video devices:', e);
+    }
+  }
+
+  reportEngineDiagnostic(source, errOrMsg, stackStr = '') {
+    const rawMsg = errOrMsg && errOrMsg.message ? errOrMsg.message : String(errOrMsg || 'Unknown error');
+    const stack = stackStr || (errOrMsg && errOrMsg.stack ? String(errOrMsg.stack) : '');
+    const key = `${source}:${rawMsg}`;
+    const now = Date.now();
+    const prevTs = this._lastDiagnosticTsByKey.get(key) || 0;
+    if ((now - prevTs) < 2500) return;
+    this._lastDiagnosticTsByKey.set(key, now);
+
+    const shortStack = stack ? ` | ${stack.split('\n').slice(0, 2).join(' ').trim()}` : '';
+    const line = `[Engine Guard:${source}] ${rawMsg}${shortStack}`;
+    console.error(line);
+    this.appendConsoleBatch([{
+      level: 'error',
+      text: line,
+      count: 1,
+      timestamp: now
+    }]);
+  }
+
+  initGlobalErrorGuard() {
+    if (this._globalErrorGuardInstalled) return;
+    this._globalErrorGuardInstalled = true;
+    window.addEventListener('error', (event) => {
+      this.reportEngineDiagnostic('IDE-UI', event.error || event.message);
+    });
+    window.addEventListener('unhandledrejection', (event) => {
+      this.reportEngineDiagnostic('IDE-Async', event.reason);
+    });
+  }
+
+  async recoverEngine(reason = 'Watchdog timeout') {
+    if (this._recoveringEngine) return;
+    this._recoveringEngine = true;
+    try {
+      this.reportEngineDiagnostic('AutoRecovery', `Riavvio automatico motore (${reason})`);
+      await this.restartPreview({ isAutoRecovery: true });
+      const frame = document.getElementById('preview-frame');
+      if (frame && frame.contentWindow) {
+        frame.contentWindow.postMessage({ type: 'audio:reconnect' }, '*');
+      }
+    } catch (err) {
+      this.reportEngineDiagnostic('AutoRecovery', err);
+    } finally {
+      this._recoveringEngine = false;
+    }
+  }
+
+  initEngineWatchdog() {
+    if (this._watchdogInterval) clearInterval(this._watchdogInterval);
+    this._watchdogInterval = setInterval(() => {
+      try {
+        if (!this.projectInfo || !this.projectInfo.serverUrl) return;
+        const btnStartExport = document.getElementById('btn-start-export');
+        const isExporting = btnStartExport && btnStartExport.classList.contains('hidden');
+        if (this.isPaused || this.isLiveOccludingMain || document.hidden || isExporting) {
+          this.lastPreviewHeartbeatTs = performance.now();
+          return;
+        }
+
+        const now = performance.now();
+        if ((now - this.lastPreviewLoadTs) < 5000) return;
+        const silenceMs = now - this.lastPreviewHeartbeatTs;
+
+        if (silenceMs > 5000) {
+          if (!this._watchdogNudged) {
+            this._watchdogNudged = true;
+            const frame = document.getElementById('preview-frame');
+            if (frame && frame.contentWindow) {
+              frame.contentWindow.postMessage({ type: 'audio:reconnect' }, '*');
+            }
+            return;
+          }
+
+          if (this.autoRecoveryCount < 2) {
+            this.autoRecoveryCount++;
+            this._watchdogNudged = false;
+            this.recoverEngine(`Nessun segnale da ${Math.round(silenceMs / 1000)}s`);
+          } else {
+            this.reportEngineDiagnostic(
+              'Watchdog',
+              'Motore non responsivo dopo 2 riavvii automatici (possibile loop sincrono bloccante nello sketch). Correggi lo sketch o premi Restart.'
+            );
+            this.lastPreviewHeartbeatTs = now;
+          }
+        }
+      } catch (err) {
+        this.reportEngineDiagnostic('Watchdog', err);
+      }
+    }, 2500);
   }
 
   // =========================================================================

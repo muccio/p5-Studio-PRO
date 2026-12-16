@@ -1197,6 +1197,40 @@ test('28. Verify Webcam / Camera Hardware Permission Support (macOS TCC, Session
 });
 
 // ----------------------------------------------------
+// 29. Test Webcam Source Selector, Global Main-Loop try/catch Guards & Crash Auto-Recovery
+// ----------------------------------------------------
+test('29. Verify Webcam Source Selector, Global Loop try/catch Guards & Engine Auto-Recovery', () => {
+  const htmlSrc = fs.readFileSync(path.join(projectRoot, 'src/renderer/index.html'), 'utf-8');
+  assert.ok(htmlSrc.includes('id="video-device-select"'), 'index.html must include video-device-select dropdown');
+  assert.ok(htmlSrc.includes('>v1.8.3<'), 'index.html must display version v1.8.3');
+
+  const mainJsSrc = fs.readFileSync(path.join(projectRoot, 'src/renderer/main.js'), 'utf-8');
+  assert.ok(mainJsSrc.includes('populateVideoDevices'), 'main.js must implement populateVideoDevices()');
+  assert.ok(mainJsSrc.includes('sendVideoDeviceToPreview'), 'main.js must implement sendVideoDeviceToPreview()');
+  assert.ok(mainJsSrc.includes('p5_studio_video_device'), 'main.js must persist p5_studio_video_device');
+  assert.ok(mainJsSrc.includes('initEngineWatchdog'), 'main.js must implement initEngineWatchdog()');
+  assert.ok(mainJsSrc.includes('recoverEngine'), 'main.js must implement recoverEngine()');
+  assert.ok(mainJsSrc.includes('latestAudioMetricsTs') && mainJsSrc.includes("reportEngineDiagnostic('AudioMeters'"), 'initAudioMeters must decay stale metrics and wrap draw() in try/catch');
+
+  const mainIndexSrc = fs.readFileSync(path.join(projectRoot, 'src/main/index.js'), 'utf-8');
+  assert.ok(mainIndexSrc.includes("'audio:setDevice'") && mainIndexSrc.includes("'video:setDevice'"), 'main/index.js must handle audio:setDevice & video:setDevice IPC');
+  assert.ok(mainIndexSrc.includes('attachProcessRecoveryListeners') && mainIndexSrc.includes("'child-process-gone'"), 'main/index.js must attach render-process-gone recovery & child-process-gone diagnostics');
+
+  const idePreloadCjs = fs.readFileSync(path.join(projectRoot, 'src/preload/idePreload.cjs'), 'utf-8');
+  assert.ok(idePreloadCjs.includes('setDevice:') && idePreloadCjs.includes('video:') && idePreloadCjs.includes('onEngineCrash:'), 'idePreload.cjs must expose audio/video setDevice and system.onEngineCrash');
+
+  const sandboxRuntime = fs.readFileSync(path.join(projectRoot, 'src/main/sandboxRuntime.js'), 'utf-8');
+  assert.ok(sandboxRuntime.includes('class IdeVideoDeviceController') && sandboxRuntime.includes('window.ideVideo'), 'sandboxRuntime.js must define IdeVideoDeviceController as window.ideVideo');
+  assert.ok(sandboxRuntime.includes('disposeSandboxResources') && sandboxRuntime.includes('webglcontextlost'), 'sandboxRuntime.js must dispose streams/AudioContext on unload and listen for webglcontextlost');
+  assert.ok(sandboxRuntime.includes("source: 'ideAudio'") && sandboxRuntime.includes('reportLoopError'), 'sandboxRuntime.js must guard both _startLiveLoop and main requestAnimationFrame loop with try/catch');
+
+  const sandboxPreload = fs.readFileSync(path.join(projectRoot, 'src/preload/sandboxPreload.cjs'), 'utf-8');
+  assert.ok(sandboxPreload.includes('class IdeVideoDeviceController') && sandboxPreload.includes('window.ideVideo'), 'sandboxPreload.cjs must define IdeVideoDeviceController as window.ideVideo');
+  assert.ok(sandboxPreload.includes('disposePreloadSandboxResources') && sandboxPreload.includes('webglcontextlost'), 'sandboxPreload.cjs must dispose resources cleanly and handle webglcontextlost');
+  assert.ok(sandboxPreload.includes("source: 'ideAudio'") && sandboxPreload.includes("source: 'requestAnimationFrame'"), 'sandboxPreload.cjs must guard _startLiveLoop and main requestAnimationFrame loop with try/catch');
+});
+
+// ----------------------------------------------------
 // Summary
 // ----------------------------------------------------
 setTimeout(() => {
